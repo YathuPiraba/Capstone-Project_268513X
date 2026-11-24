@@ -12,11 +12,40 @@ The study does not assume that a graph model will perform best. Negative or mixe
 
 METR-LA contains traffic speeds from **207 sensors** across **34,272 observations** sampled every five minutes. Task 02 verified these dimensions, the timestamp cadence, and sensor ordering across the speed data and graph metadata.
 
-Later experiments will use 12 historical steps (60 minutes) to predict 12 future steps (60 minutes), with evaluation at **+15, +30, and +60 minutes** (output steps 3, 6, and 12). Dataset sources, paths, hashes, and safety notes are in [data/README.md](data/README.md).
+The completed experiments use 12 historical steps (60 minutes) to predict 12 future steps (60 minutes), with evaluation at **+15, +30, and +60 minutes** (output steps 3, 6, and 12). Dataset sources, paths, hashes, and safety notes are in [data/README.md](data/README.md).
 
-## Planned models
+## Model comparison
 
-The planned comparison is **Persistence**, **Historical Average**, **XGBoost**, one **LSTM or GRU**, and one **spatio-temporal graph neural network (ST-GNN)**. Tasks 04-07 have completed their scientific experiments, including the validation-selected Task 07 DCGRU and its single approved locked-test finalization.
+The implemented comparison is **Persistence**, **Historical Average**,
+**XGBoost**, **GRU-128**, and the direct-head **DCGRU-64** spatio-temporal
+graph neural network. Tasks 04-08 have completed their scientific experiments,
+including validation-based model selection, the approved locked-test
+finalizations, and the aligned comparative analysis.
+
+## System architecture
+
+The solid layers below represent implemented Tasks 01-08. The dashed
+application layer represents planned Tasks 09-10 and is not yet implemented.
+Graph diffusion supports are supplied specifically to DCGRU; the other models
+remain non-spatial.
+
+![UrbanFlow AI system architecture](docs/architecture/urbanflow-system-architecture.png)
+
+Editable source: [`docs/architecture/generate_architecture.py`](docs/architecture/generate_architecture.py)
+
+Vector export: [`docs/architecture/urbanflow-system-architecture.svg`](docs/architecture/urbanflow-system-architecture.svg)
+
+## Technical checkpoint navigation
+
+- [Dataset inspection and EDA](notebooks/01_metr_la_eda.ipynb)
+- [Leakage-safe preprocessing](notebooks/02_metr_la_preprocessing.ipynb)
+- [Persistence and Historical Average baselines](notebooks/03_metr_la_baselines.ipynb)
+- [XGBoost results](notebooks/04_metr_la_xgboost.ipynb)
+- [GRU-128 results](notebooks/06_metr_la_gru.ipynb)
+- [Direct-head DCGRU-64 training and finalization record](notebooks/07_dcrnn_training.ipynb)
+- [Task 08 comparative analysis](notebooks/08_comparative_analysis.ipynb)
+- [Comparative metrics, tables, and figures](results/task08_comparison/)
+- [Dataset acquisition and provenance](data/README.md)
 
 ## Current repository structure
 
@@ -34,13 +63,18 @@ Capstone-Project_268513X/
 |   |-- 04_metr_la_xgboost.ipynb   # Task 05 artifact-review notebook
 |   |-- 05_kaggle_gru_training.ipynb # Curated Kaggle training/recovery record
 |   |-- 06_metr_la_gru.ipynb       # Executed Task 06 artifact-review notebook
-|   `-- 07_dcrnn_training.ipynb       # Executed staged Task 07 Kaggle record
+|   |-- 07_dcrnn_training.ipynb     # Executed staged Task 07 Kaggle record
+|   `-- 08_comparative_analysis.ipynb # Executed Task 08 presentation notebook
+|-- docs/architecture/              # Editable architecture source and exports
+|-- results/                        # Tracked metrics, tables, and figures
 |-- scripts/check_environment.py
 |-- scripts/smoke_preprocessing.py  # Real-data Task 03 verification
 |-- scripts/run_xgboost.py          # Explicit --smoke or --full mode
 |-- scripts/run_gru.py              # Guarded CPU smoke / owner GPU workflow
 |-- scripts/run_dcrnn.py            # Task 07 integrity/smoke/probe/train/finalize modes
+|-- scripts/run_comparative_analysis.py # Task 08 frozen-artifact comparison
 |-- src/data/                       # Inspection, preprocessing, and windows
+|-- src/evaluation/comparison.py    # Artifact integrity and comparative analyses
 |-- src/models/xgboost.py           # Sensor-local pooled features
 |-- src/training/xgboost.py         # Deterministic training/inference
 |-- src/models/gru.py               # Sensor-local temporal GRU
@@ -62,7 +96,7 @@ preceding split, but every target remains inside its assigned split. Per-sensor
 normalization is fitted only on finite, nonzero training observations and then
 reused unchanged. The fixed input policy for every learned model is
 `preserve_recorded_zeros_with_masks`: recorded zero speeds are standardized as
-recorded, accompanied by explicit zero/validity masks, and never imputed. The proposed
+recorded, accompanied by explicit zero/validity masks, and never imputed. The
 primary evaluation mask excludes exact-zero targets because their meaning is
 uncertain, while retaining a configurable finite-value mask for sensitivity
 analysis.
@@ -187,7 +221,8 @@ Primary held-out results in original speed units are:
 | XGBoost | MAE (mph) | **3.0044** | **3.5235** | **4.0866** |
 | XGBoost | RMSE (mph) | **5.4669** | **6.4889** | **7.4888** |
 
-XGBoost performs best at all three required horizons under the primary policy.
+Among the models evaluated through Task 05, XGBoost performs best at all three
+required horizons under the primary policy.
 This is predictive evidence for a strong sensor-local conventional model, not
 evidence about graph structure or causality. Under the zero-inclusive
 sensitivity policy, XGBoost MAE rises to 9.5093, 9.9989, and 10.5082 mph. This
@@ -239,20 +274,47 @@ horizon, policy, and model-file assertions passed.
 | Task 05 - XGBoost | **Completed** |
 | Task 06 - Temporal GRU | **Completed** |
 | Task 07 - DCRNN-style ST-GNN | **Completed** |
-| Task 08 - Comparative analysis | **Implemented; awaiting owner notebook execution** |
+| Task 08 - Comparative analysis | **Completed; notebook executed and reviewed** |
+| Task 09 - FastAPI backend | **Planned; not implemented** |
+| Task 10 - Vue dashboard | **Planned; not implemented** |
+| Task 11 - Final validation and report | **Planned; not started** |
 
-Tasks 01 through 07 are complete. Task 08 code, generated summaries, figures,
-tests, and an unexecuted presentation notebook are implemented; owner execution
-and visual review of the notebook remain pending. Task 07 completed its approved Kaggle GPU
-probe, validation-only training, and single locked-test finalization. Task 04 includes deterministic baseline
-inference, shared masked metrics, reproducible prediction/metric artifacts, five
-focused baseline tests, and a successfully executed six-code-cell notebook.
-Task 05 includes validation-only XGBoost selection, three horizon-specific
-models, aligned held-out predictions and metrics, an executed seven-code-cell
-presentation notebook, and ten focused tests. Demonstration-application work
-remains planned. After Task 08 implementation, the complete local suite passes
-79 tests with one CUDA-specific RNG restoration test skipped in the local
-CPU-only environment.
+Tasks 01-08 are complete. The Task 08 notebook was executed sequentially and
+saved with all ten code cells completed and no error outputs. Task 07 completed
+its approved Kaggle GPU probe, validation-only training, and single locked-test
+finalization. Task 04 includes deterministic baseline inference, shared masked
+metrics, reproducible prediction/metric artifacts, five focused baseline tests,
+and a successfully executed six-code-cell notebook. Task 05 includes
+validation-only XGBoost selection, three horizon-specific models, aligned
+held-out predictions and metrics, an executed seven-code-cell presentation
+notebook, and ten focused tests. Tasks 09-11 remain planned; no backend,
+dashboard, or final-report implementation is claimed. After Task 08
+implementation, the complete local suite passed 79 tests with one CUDA-specific
+RNG restoration test skipped in the local CPU-only environment.
+
+## Artifact availability and reproducibility
+
+The repository tracks the small scientific summaries needed for review while
+excluding raw data and most large generated artifacts.
+
+| Artifact group | Clean-clone availability | Notes |
+| --- | --- | --- |
+| Task 04 baseline predictions | **Not tracked** | The frozen local NPZ is ignored. Deterministic regeneration uses `scripts/run_baselines.py` after obtaining the verified METR-LA CSV. |
+| Task 05 XGBoost predictions and model files | **Not tracked** | The frozen NPZ and three large model files are ignored because of their generated size. Retraining uses `scripts/run_xgboost.py --full`; it is a new run and is not claimed to reproduce the original files byte-for-byte. |
+| Task 06 GRU predictions, selected configuration, and four checkpoints | **Tracked** | These files form the committed Task 06 reproducibility snapshot under `artifacts/task06_gru/`. |
+| Task 07 DCGRU predictions and checkpoints | **Not tracked** | The frozen local NPZ and checkpoints are ignored. Reproduction requires the documented staged Kaggle workflow in `notebooks/07_dcrnn_training.ipynb`; retraining is not guaranteed to reproduce byte-identical files. |
+| Task 04-08 metrics and validation summaries | **Tracked** | JSON and CSV summaries under `results/` are immediately reviewable. |
+| Task 08 tables and figures | **Tracked** | Comparative tables, bootstrap output, and all presentation figures are available under `results/task08_comparison/`. |
+| METR-LA speed CSV | **Not tracked** | Download from the documented Zenodo source and verify its SHA-256 as described in `data/README.md`. The adjacency and graph sensor IDs are tracked. |
+
+All notebooks, reusable source modules, tests, result summaries, and Task 08
+figures are available from a clean clone. Reviewing the committed results does
+not require training. Exact regeneration of Task 08 from frozen predictions
+requires the owner-preserved Task 04, 05, and 07 NPZ files whose SHA-256 values
+are recorded in the result manifests. Running the documented training or
+baseline commands can regenerate compatible artifacts, but—except for the
+deterministic baseline workflow—retraining is not asserted to reproduce the
+original frozen hashes.
 
 ## Task 08 comparative analysis
 
@@ -303,9 +365,9 @@ predictions with:
 
 The lecturer-facing notebook is
 [`notebooks/08_comparative_analysis.ipynb`](notebooks/08_comparative_analysis.ipynb).
-It loads generated summaries and figures without training or inference. It is
-intentionally committed with null execution counts and empty outputs for the
-owner to execute manually in VS Code.
+It loads generated summaries and figures without training or inference. It was
+executed sequentially and saved with execution counts 1-10, 23 outputs, and no
+error outputs.
 
 ## Task 07 direct-head DCGRU
 
