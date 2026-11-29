@@ -1,6 +1,6 @@
 # UrbanFlow AI - Spatio-Temporal Graph Learning for Urban Traffic Forecasting and Analysis
 
-UrbanFlow AI is an MSc Data Science and Artificial Intelligence capstone project investigating short-term traffic-speed forecasting on the METR-LA road-sensor network.
+UrbanFlow AI is a Master of Data Science and Artificial Intelligence capstone project investigating short-term traffic-speed forecasting on the METR-LA road-sensor network.
 
 ## Research question
 
