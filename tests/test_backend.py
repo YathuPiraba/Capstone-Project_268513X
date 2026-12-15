@@ -1,0 +1,157 @@
+"""Task 09 API contract and frozen-artifact integration checks."""
+
+import json
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import app as api
+from backend.replay import Replay
+from src.evaluation.comparison import PREDICTION_KEYS, artifact_specs
+
+
+@pytest.fixture
+def sample(monkeypatch):
+    start = "2012-06-04T04:40:00"
+    times = np.arange(
+        np.datetime64(start, "m"), np.datetime64("2012-06-04T05:45", "m"), np.timedelta64(5, "m")
+    )
+    targets = times[[3, 6, 12]][None, :]
+    actual = np.array([[[0.0], [np.nan], [50.0]]])
+    observations = np.full((len(times), 1), 50.0)
+    observations[[3, 6], 0] = [0.0, np.nan]
+    data = Replay(
+        sensors=("007",), horizons=(15, 30, 60), origins=times[:1], targets=targets,
+        observation_times=times, observations=observations, actual=actual,
+        predictions={model: np.full_like(actual, i + 30.0)
+                     for i, model in enumerate(PREDICTION_KEYS)},
+        primary_mask=np.isfinite(actual) & (actual != 0), sensitivity_mask=np.isfinite(actual),
+        sensor_index={"007": 0}, origin_index={start: 0},
+        observation_index={api.timestamp_text(t): i for i, t in enumerate(times)},
+        data_sha256="sample", artifact_hashes={},
+    )
+    calls = []
+
+    def load(root, csv):
+        calls.append((root, csv))
+        return data, {"metrics": []}
+
+    monkeypatch.setattr(api, "load_replay", load)
+    with TestClient(api.create_app()) as client:
+        yield client, data
+    assert len(calls) == 1
+
+
+def forecast_params(origin="2012-06-04T04:40:00", sensor="007", model="gru", horizon=15):
+    return dict(origin_timestamp=origin, sensor_id=sensor, model=model, horizon_minutes=horizon)
+
+
+def test_replay_contract(sample):
+    client, data = sample
+    assert client.get("/api/health").json() == {"status": "ready"}
+    metadata = client.get("/api/metadata").json()
+    assert metadata["forecast_origins"]["end"] == "2012-06-04T04:40:00"
+    assert metadata["observations"]["end"] == "2012-06-04T05:40:00"
+    for model, predictions in data.predictions.items():
+        for index, horizon in enumerate(data.horizons):
+            response = client.get("/api/forecasts", params=forecast_params(model=model, horizon=horizon))
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["prediction_mph"] == predictions[0, index, 0]
+            assert body["actual_mph"] == [0.0, None, 50.0][index]
+            assert body["primary_nonzero_mask"] is (index == 2)
+            assert body["finite_including_zero_mask"] is (index != 1)
+            assert body["origin_timestamp"] == metadata["forecast_origins"]["end"]
+            assert body["target_timestamp"] == api.timestamp_text(data.targets[0, index])
+
+    history = client.get("/api/observations", params={
+        "timestamp": metadata["observations"]["end"], "sensor_id": "007", "history_steps": 13,
+    }).json()
+    assert [history[i]["speed_mph"] for i in (3, 6, 12)] == [0.0, None, 50.0]
+    assert history[-1]["timestamp"] == metadata["observations"]["end"]
+
+
+def test_invalid_requests_and_cors(sample):
+    client, _ = sample
+    for params, status in (
+        (forecast_params(sensor="7"), 404), (forecast_params(origin="2012-06-04T05:40:00"), 404),
+        (forecast_params(horizon=5), 422), (forecast_params(model="other"), 422),
+        (forecast_params(origin="2012-06-04T04:40:00Z"), 422),
+        (forecast_params(origin="bad"), 422),
+    ):
+        response = client.get("/api/forecasts", params=params)
+        assert response.status_code == status
+        assert isinstance(response.json()["detail"], str)
+
+    for history in (0, 2, 289):
+        response = client.get("/api/observations", params={
+            "timestamp": "2012-06-04T04:40:00", "history_steps": history,
+        })
+        assert response.status_code == 422
+        assert isinstance(response.json()["detail"], str)
+    for origin in ("http://localhost:5173", "https://example.com"):
+        response = client.get("/api/health", headers={"Origin": origin})
+        assert response.headers.get("access-control-allow-origin") == (
+            origin if origin.startswith("http://localhost") else None
+        )
+    schema = client.get("/openapi.json").json()
+    assert {"Forecast", "Metadata", "Metrics", "Observation", "Health", "Error"} <= set(
+        schema["components"]["schemas"]
+    )
+
+
+def test_startup_fails_for_missing_input(tmp_path):
+    with pytest.raises(FileNotFoundError, match="Missing prediction artifact"):
+        with TestClient(api.create_app(root=tmp_path)):
+            pytest.fail("Service accepted requests without its frozen predictions")
+
+
+def test_startup_rejects_modified_frozen_input(tmp_path):
+    for local, source in zip(artifact_specs(tmp_path), artifact_specs(api.ROOT), strict=True):
+        local.artifact_path.parent.mkdir(parents=True)
+        local.artifact_path.write_bytes(b"modified archive")
+        local.manifest_path.parent.mkdir(parents=True)
+        local.manifest_path.write_bytes(source.manifest_path.read_bytes())
+    with pytest.raises(ValueError, match="Prediction SHA-256 mismatch"):
+        with TestClient(api.create_app(root=tmp_path)):
+            pytest.fail("Service accepted a modified prediction archive")
+
+
+def test_real_artifact_replay():
+    root = api.ROOT
+    specs = artifact_specs(root)
+    csv = root / "data/raw/metr-la/METR-LA.csv"
+    if not all(path.is_file() for path in [csv, *(s.artifact_path for s in specs)]):
+        pytest.skip("Verified local METR-LA CSV and all four frozen prediction archives are required")
+    published = json.loads((root / "results/task08_comparison/overall_metrics.json").read_text())
+    with TestClient(api.create_app(root=root, csv_path=csv)) as client:
+        assert client.get("/api/health").json() == {"status": "ready"}
+        assert client.get("/api/metrics").json() == {"metrics": published["metrics"]}
+        metadata = client.get("/api/metadata").json()
+        assert metadata["source_artifact_sha256"] == published["source_artifact_sha256"]
+        assert len(metadata["sensor_ids"]) == 207
+        for spec in specs:
+            with np.load(spec.artifact_path, allow_pickle=False) as frozen:
+                assert metadata["sensor_ids"] == frozen["sensor_ids"].tolist()
+                for endpoint, row, col in (("start", 0, 0), ("end", -1, -1)):
+                    origin = metadata["forecast_origins"][endpoint]
+                    assert origin == api.timestamp_text(frozen["forecast_origin_timestamps"][row])
+                    for model in spec.models:
+                        for i, horizon in enumerate((15, 30, 60)):
+                            response = client.get("/api/forecasts", params=forecast_params(
+                                origin, metadata["sensor_ids"][col], model, horizon,
+                            ))
+                            assert response.status_code == 200, response.text
+                            result = response.json()
+                            cell = (row, i, col)
+                            assert result["prediction_mph"] == float(frozen[PREDICTION_KEYS[model]][cell])
+                            assert result["target_timestamp"] == api.timestamp_text(frozen["target_timestamps"][row, i])
+                            assert result["primary_nonzero_mask"] is bool(frozen["primary_nonzero_mask"][cell])
+                            assert result["finite_including_zero_mask"] is bool(frozen["finite_including_zero_mask"][cell])
+                            actual = frozen["targets_mph"][cell]
+                            assert result["actual_mph"] == (float(actual) if np.isfinite(actual) else None)
+        timestamp = metadata["observations"]["end"]
+        observations = client.get("/api/observations", params={"timestamp": timestamp}).json()
+        assert [item["sensor_id"] for item in observations] == metadata["sensor_ids"]
+        assert all(item["timestamp"] == metadata["observations"]["end"] for item in observations)
