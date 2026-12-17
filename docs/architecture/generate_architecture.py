@@ -28,10 +28,9 @@ COLORS = {
     "model": "#F1E8F7",
     "graph": "#E6E2F5",
     "evaluate": "#FFF0D9",
-    "planned": "#F1F3F6",
+    "application": "#E1F3F0",
     "accent": "#2F6F9F",
     "graph_accent": "#6657A5",
-    "planned_accent": "#7C8797",
 }
 
 
@@ -47,7 +46,6 @@ def rounded_box(
     edgecolor: str = COLORS["line"],
     fontsize: float = 10.5,
     weight: str = "normal",
-    dashed: bool = False,
     wrap: int = 27,
 ) -> None:
     patch = FancyBboxPatch(
@@ -58,7 +56,6 @@ def rounded_box(
         linewidth=1.35,
         edgecolor=edgecolor,
         facecolor=facecolor,
-        linestyle=(0, (5, 4)) if dashed else "solid",
         zorder=3,
     )
     ax.add_patch(patch)
@@ -82,8 +79,6 @@ def layer_panel(
     height: float,
     title: str,
     subtitle: str,
-    *,
-    dashed: bool = False,
 ) -> None:
     panel = FancyBboxPatch(
         (0.055, y),
@@ -91,9 +86,8 @@ def layer_panel(
         height,
         boxstyle="round,pad=0.008,rounding_size=0.022",
         linewidth=1.7,
-        edgecolor=COLORS["planned_accent"] if dashed else "#B9C3D2",
+        edgecolor="#B9C3D2",
         facecolor=COLORS["panel"],
-        linestyle=(0, (7, 5)) if dashed else "solid",
         zorder=1,
     )
     ax.add_patch(panel)
@@ -102,7 +96,7 @@ def layer_panel(
     ax.text(0.078, heading_y - 0.028, subtitle, fontsize=9.2, color=COLORS["muted"], va="top")
 
 
-def arrow(ax, start, end, *, color=COLORS["accent"], dashed=False, connection="arc3") -> None:
+def arrow(ax, start, end, *, color=COLORS["accent"], connection="arc3") -> None:
     ax.add_patch(
         FancyArrowPatch(
             start,
@@ -111,7 +105,6 @@ def arrow(ax, start, end, *, color=COLORS["accent"], dashed=False, connection="a
             mutation_scale=13,
             linewidth=1.7,
             color=color,
-            linestyle=(0, (5, 4)) if dashed else "solid",
             connectionstyle=connection,
             zorder=2,
         )
@@ -142,16 +135,14 @@ def generate() -> None:
     )
     ax.text(
         0.055,
-        0.936,
+        0.946,
         "Leakage-safe multi-horizon traffic-speed forecasting on the METR-LA sensor graph",
         fontsize=12,
         color=COLORS["muted"],
         va="top",
     )
 
-    # Layer panels. Each reserves a header band before its components. Solid
-    # boundaries are implemented; the dashed application boundary is approved
-    # future work and is not represented as operational.
+    # Each layer reserves a header band before its components.
     layer_panel(ax, 0.805, 0.115, "1  Data layer", "Verified benchmark inputs and immutable provenance")
     layer_panel(ax, 0.620, 0.160, "2  Data processing layer", "Exploration and leakage-safe preparation shared by all experiments")
     layer_panel(ax, 0.475, 0.120, "3  Forecasting layer", "Comparable non-spatial models; graph structure is additional input only to DCGRU")
@@ -160,9 +151,8 @@ def generate() -> None:
         ax,
         0.080,
         0.130,
-        "5  Planned application layer",
-        "Tasks 09–10 — approved future work; not implemented at the technical checkpoint",
-        dashed=True,
+        "5  Historical replay application",
+        "Tasks 09–10 serve frozen test forecasts, observed speeds, and published metrics",
     )
 
     # Data layer.
@@ -221,17 +211,17 @@ def generate() -> None:
     arrow(ax, (0.310, 0.263), (0.376, 0.263), color=COLORS["accent"])
     arrow(ax, (0.618, 0.263), (0.683, 0.263), color=COLORS["accent"])
 
-    # Planned application layer.
-    rounded_box(ax, 0.180, 0.097, 0.270, 0.042, "Task 09 — FastAPI backend\nvalidated observations and model artifacts", facecolor=COLORS["planned"], dashed=True, weight="bold", fontsize=9.6)
-    rounded_box(ax, 0.550, 0.097, 0.270, 0.042, "Task 10 — Vue 3 dashboard\nreplay • sensor/model/horizon • forecast vs actual", facecolor=COLORS["planned"], dashed=True, weight="bold", fontsize=9.6)
-    arrow(ax, (0.450, 0.118), (0.542, 0.118), color=COLORS["planned_accent"], dashed=True)
-    ax.text(0.500, 0.132, "API communication", ha="center", va="bottom", fontsize=8.8, color=COLORS["planned_accent"])
+    # Historical replay application.
+    rounded_box(ax, 0.180, 0.097, 0.270, 0.042, "Task 09 — FastAPI backend\nverified observations, forecasts, and metrics", facecolor=COLORS["application"], weight="bold", fontsize=9.6)
+    rounded_box(ax, 0.550, 0.097, 0.270, 0.042, "Task 10 — Vue 3 dashboard\nfive-minute replay • pinned forecasts • model comparison", facecolor=COLORS["application"], weight="bold", fontsize=9.6)
+    arrow(ax, (0.450, 0.118), (0.542, 0.118), color=COLORS["accent"])
+    ax.text(0.500, 0.132, "Replay API", ha="center", va="bottom", fontsize=8.8, color=COLORS["accent"])
 
     # Primary layer-to-layer flow uses a clear central lane.
     arrow(ax, (0.500, 0.805), (0.500, 0.780), color=COLORS["accent"])
     arrow(ax, (0.500, 0.620), (0.500, 0.595), color=COLORS["accent"])
     arrow(ax, (0.500, 0.475), (0.500, 0.450), color=COLORS["accent"])
-    arrow(ax, (0.500, 0.240), (0.500, 0.210), color=COLORS["planned_accent"], dashed=True)
+    arrow(ax, (0.500, 0.240), (0.500, 0.210), color=COLORS["accent"])
 
     # Graph-only path travels in the right margin and terminates at the DCGRU
     # support box, avoiding all model and processing text.
@@ -256,12 +246,11 @@ def generate() -> None:
     )
 
     # Legend and scientific guardrail.
-    rounded_box(ax, 0.055, 0.018, 0.155, 0.025, "Implemented (Tasks 01–08)", facecolor="#FFFFFF", fontsize=8.5, weight="bold")
-    rounded_box(ax, 0.226, 0.018, 0.155, 0.025, "Planned (Tasks 09–10)", facecolor=COLORS["planned"], fontsize=8.5, weight="bold", dashed=True)
+    rounded_box(ax, 0.055, 0.018, 0.155, 0.025, "Implemented (Tasks 01–10)", facecolor="#FFFFFF", fontsize=8.5, weight="bold")
     ax.text(
-        0.415,
+        0.238,
         0.032,
-        "Solid arrows: implemented data flow   •   Dashed arrows: planned integration   •   Graph supports are supplied only to DCGRU",
+        "Graph supports are supplied only to DCGRU  •  The dashboard reveals the actual speed at the target time",
         fontsize=8.8,
         color=COLORS["muted"],
         va="center",

@@ -70,3 +70,8 @@ temp/
 *.bak
 ~$*
 
+
+# Vue dashboard dependencies and generated output
+/frontend/node_modules/
+/frontend/dist/
+/frontend/coverage/

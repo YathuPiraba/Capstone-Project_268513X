@@ -28,14 +28,11 @@ finalizations, and the aligned comparative analysis.
 
 ## System architecture
 
-The diagram below represents the system architecture at the technical
-checkpoint, when Tasks 01–08 were completed and the application layer was
-planned. Task 09 has since implemented the FastAPI backend, which serves
-verified historical observations, frozen forecasts, and published evaluation
-metrics. The Task 10 Vue dashboard remains planned. Only DCGRU receives graph
-diffusion supports. The other forecasting models use non-spatial inputs.
+The diagram covers the implemented scientific pipeline and historical replay application.
+FastAPI serves verified observations, frozen forecasts, and published metrics to the
+Vue dashboard. Only DCGRU receives graph diffusion supports.
 
-![UrbanFlow AI system architecture at the technical checkpoint](docs/architecture/urbanflow-system-architecture.png)
+![UrbanFlow AI system architecture](docs/architecture/urbanflow-system-architecture.png)
 
 Editable source: [`docs/architecture/generate_architecture.py`](docs/architecture/generate_architecture.py)
 
@@ -72,6 +69,7 @@ Capstone-Project_268513X/
 |   |-- 07_dcrnn_training.ipynb     # Executed staged Task 07 Kaggle record
 |   `-- 08_comparative_analysis.ipynb # Executed Task 08 presentation notebook
 |-- backend/                        # Task 09 FastAPI historical replay
+|-- frontend/                       # Task 10 Vue dashboard
 |-- docs/
 |   |-- api.md                       # Backend setup and API reference
 |   `-- architecture/                # Checkpoint diagram source and exports
@@ -166,8 +164,12 @@ Task 05 tests cover pooled sensor-local features, exact horizon/time alignment,
 target filtering, categorical identity, deterministic training, JSON model
 reload, split boundaries, and Task 04 artifact-alignment guards.
 
-The Task 09 verification ran the full local suite with **84 passed and
-1 CUDA-specific RNG restoration test skipped** in the CPU-only environment.
+At Task 10 completion, the full Python test suite passed **84 tests**, with one
+CUDA-specific test skipped in the local CPU-only environment. All **15 frontend
+tests**, TypeScript type checking, and the production build passed. The dashboard
+was verified against the real FastAPI backend, including historical playback,
+forecast target reveal and rewind, and published model comparison metrics. All
+four frozen prediction archive SHA-256 hashes remained unchanged.
 
 ## Current progress
 
@@ -182,7 +184,7 @@ The Task 09 verification ran the full local suite with **84 passed and
 | Task 07 - DCRNN-style ST-GNN | **Completed** |
 | Task 08 - Comparative analysis | **Completed; notebook executed and reviewed** |
 | Task 09 - FastAPI backend | **Implemented** |
-| Task 10 - Vue dashboard | **Planned; not implemented** |
+| Task 10 - Vue dashboard | **Implemented** |
 | Task 11 - Final validation and report | **Planned; not started** |
 
 Tasks 01-08 are complete. The Task 08 notebook was executed sequentially and
@@ -194,7 +196,7 @@ and a successfully executed six-code-cell notebook. Task 05 includes
 validation-only XGBoost selection, three horizon-specific models, aligned
 held-out predictions and metrics, an executed seven-code-cell presentation
 notebook, and ten focused tests. The Task 09 backend serves these frozen results.
-Tasks 10 and 11 remain planned.
+Task 10 provides the local replay dashboard. Task 11 remains planned.
 
 ## Artifact availability and reproducibility
 
@@ -563,3 +565,10 @@ Open [Swagger UI](http://127.0.0.1:8000/docs) to try the API.
 
 See the [API reference](docs/api.md) for configuration, request examples,
 replay semantics, and integration testing.
+
+## Task 10 dashboard
+
+The Vue dashboard supports five-minute replay, sensor history, pinned forecasts,
+replay-gated ground truth, and model comparison at +15, +30, and +60 minutes.
+See the [frontend guide](frontend/README.md) for Node 22 setup, verification, and
+the final-origin demo.
