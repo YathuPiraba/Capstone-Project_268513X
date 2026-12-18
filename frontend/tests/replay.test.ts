@@ -6,6 +6,14 @@ import { useReplay } from '../src/useReplay'
 import App from '../src/App.vue'
 
 vi.mock('../src/SpeedChart.vue', () => ({ __esModule: true, default: { render: () => null } }))
+vi.mock('../src/GeographicMap.vue', () => ({ __esModule: true, default: defineComponent({
+  props: ['selected', 'timestamp', 'observations', 'geography'],
+  emits: ['select-sensor'],
+  setup(props, { emit }) {
+    return () => h('button', { 'data-testid': 'map-selection', 'data-selected': props.selected,
+      'data-timestamp': props.timestamp, onClick: () => emit('select-sensor', '007') }, 'Select map sensor')
+  },
+}) }))
 
 const start = '2012-06-27T22:50:00'
 const lastOrigin = '2012-06-27T22:55:00'
@@ -26,6 +34,21 @@ function fixture() {
     }),
     observations: vi.fn<ReplayApi['observations']>().mockImplementation(async (_signal, time, sensor) =>
       [{ timestamp: time, sensor_id: sensor, speed_mph: 0 }]),
+    networkObservations: vi.fn<ReplayApi['networkObservations']>().mockImplementation(async (_signal, time) => [
+      { timestamp: time, sensor_id: '773869', speed_mph: 0 }, { timestamp: time, sensor_id: '007', speed_mph: 56 },
+    ]),
+    spatialMetadata: vi.fn<ReplayApi['spatialMetadata']>().mockResolvedValue({
+      sensors: [{ sensor_id: '773869', latitude: 34.15, longitude: -118.32 },
+        { sensor_id: '007', latitude: 34.17, longitude: -118.25 }],
+      bounds: { south: 34, west: -119, north: 35, east: -118 },
+      provenance: { roads: { feature_count: 1, vertex_count: 2, geometry_bounds: [34, -119, 35, -118],
+        attribution: 'OSM test', copyright_url: 'https://www.openstreetmap.org/copyright', sha256: 'test' } },
+    }),
+    spatialRoads: vi.fn<ReplayApi['spatialRoads']>().mockResolvedValue({
+      type: 'FeatureCollection', attribution: 'OSM test', license: 'ODbL',
+      features: [{ type: 'Feature', properties: { osm_id: 1, highway: 'motorway' },
+        geometry: { type: 'LineString', coordinates: [[-118.32, 34.15], [-118.25, 34.17]] } }],
+    }),
     forecast: vi.fn<ReplayApi['forecast']>().mockImplementation(async (_signal, origin, sensor, model, horizon) => ({
       sensor_id: sensor, model, horizon_minutes: horizon, origin_timestamp: origin,
       target_timestamp: tick(origin, horizon), prediction_mph: 42,
@@ -69,7 +92,7 @@ describe('historical replay', () => {
     vi.useFakeTimers()
     replay.setStep(-4)
     expect(replay.cursor.value).toBe(start)
-    replay.setStep(12)
+    await replay.setStep(12)
     expect(replay.cursor.value).toBe('2012-06-27T23:50:00')
     await Promise.resolve()
     replay.togglePlayback()
@@ -79,24 +102,28 @@ describe('historical replay', () => {
     const calls = api.observations.mock.calls.length
     await vi.advanceTimersByTimeAsync(5000)
     expect(api.observations).toHaveBeenCalledTimes(calls)
-    replay.setStep(2000)
+    await replay.setStep(2000)
     expect(replay.cursor.value).toBe(end)
   })
 
-  it('keeps history visible while advancing, and clears it on rewind or sensor change', async () => {
+  it('keeps the confirmed history visible while seeking and clears it on sensor change', async () => {
     const { replay, api } = await setup()
     let finish!: (rows: Awaited<ReturnType<ReplayApi['observations']>>) => void
     api.observations.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     replay.setStep(1)
-    expect(replay.historyRequest.loading.value).toBe(true)
+    expect(replay.networkRequest.loading.value).toBe(true)
     expect(replay.history.value[0].timestamp).toBe(start)
+    expect(replay.cursor.value).toBe(start)
+    expect(replay.requestedCursor.value).toBe(lastOrigin)
     finish([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 45 }])
     await flushPromises()
     expect(replay.history.value[0].timestamp).toBe(lastOrigin)
 
     replay.setStep(0)
-    expect(replay.history.value).toEqual([])
+    expect(replay.history.value[0].timestamp).toBe(lastOrigin)
+    expect(replay.cursor.value).toBe(lastOrigin)
     await flushPromises()
+    expect(replay.history.value[0].timestamp).toBe(start)
     replay.sensor.value = '007'
     expect(replay.history.value).toEqual([])
     await flushPromises()
@@ -108,11 +135,12 @@ describe('historical replay', () => {
     vi.useFakeTimers()
     let finish!: () => void
     api.observations.mockImplementationOnce(() => new Promise(resolve => {
-      finish = () => resolve([])
+      finish = () => resolve([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 0 }])
     }))
     replay.togglePlayback()
     await vi.advanceTimersByTimeAsync(5000)
-    expect(replay.step.value).toBe(1)
+    expect(replay.step.value).toBe(0)
+    expect(replay.requestedStep.value).toBe(1)
     expect(api.observations).toHaveBeenCalledTimes(2)
     finish()
     await vi.advanceTimersByTimeAsync(1000)
@@ -121,30 +149,48 @@ describe('historical replay', () => {
 
   it.each<Horizon>([15, 30, 60])('gates all case fields and rewinds at +%i minutes', async horizon => {
     const { replay, api } = await setup()
-    replay.setStep(replay.lastStep.value)
+    await replay.setStep(replay.lastStep.value)
     expect(replay.withinOrigins.value).toBe(false)
     replay.horizon.value = horizon
     await replay.requestForecast()
     expect(api.forecast).not.toHaveBeenCalled()
-    replay.setStep(replay.finalOriginStep.value)
+    await replay.setStep(replay.finalOriginStep.value)
     expect(replay.cursor.value).toBe(lastOrigin)
     expect(replay.withinOrigins.value).toBe(true)
     await replay.requestForecast()
     expect(api.forecast).toHaveBeenCalledTimes(5)
     const targetStep = 1 + horizon / 5
-    replay.setStep(targetStep - 1)
+    await replay.setStep(targetStep - 1)
     expect(replay.active.value?.origin).toBe(lastOrigin)
     expect(replay.active.value?.target).toBe(tick(lastOrigin, horizon))
     for (const row of replay.cases.value) {
       expect(row).toMatchObject({ actual: null, error: null, primary: null, sensitivity: null, arrived: false })
     }
-    replay.setStep(targetStep)
+    await replay.setStep(targetStep)
     expect(replay.active.value).toMatchObject({ actual: 0, error: 42, primary: false, sensitivity: true, arrived: true })
     expect(replay.withinOrigins.value).toBe(false)
     await replay.requestForecast()
     expect(api.forecast).toHaveBeenCalledTimes(5)
-    replay.setStep(targetStep - 1)
+    await replay.setStep(targetStep - 1)
     expect(replay.active.value).toMatchObject({ actual: null, error: null, arrived: false })
+  })
+
+  it('hides forecast outcomes immediately during a pending rewind', async () => {
+    const { replay, api } = await setup()
+    await replay.setStep(1)
+    await replay.requestForecast()
+    await replay.setStep(replay.lastStep.value)
+    expect(replay.active.value?.arrived).toBe(true)
+    let finish!: (rows: Awaited<ReturnType<ReplayApi['observations']>>) => void
+    api.observations.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const rewind = replay.setStep(1)
+    expect(replay.cursor.value).toBe(end)
+    expect(replay.requestedCursor.value).toBe(lastOrigin)
+    expect(replay.active.value).toMatchObject({ actual: null, error: null, primary: null, sensitivity: null })
+    finish([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 45 }])
+    await rewind
+    expect(replay.cursor.value).toBe(lastOrigin)
+    expect(replay.active.value?.arrived).toBe(false)
   })
 
   it('bounds chart markers to recent history and the selected future horizon without losing the pin', async () => {
@@ -196,10 +242,10 @@ describe('historical replay', () => {
       horizon_minutes: horizon, model, prediction_mph: 0, actual_mph: null,
       primary_nonzero_mask: false, finite_including_zero_mask: false,
     }))
-    replay.setStep(1)
+    await replay.setStep(1)
     await replay.requestForecast()
     expect(replay.history.value[0].speed_mph).toBeNull()
-    replay.setStep(replay.lastStep.value)
+    await replay.setStep(replay.lastStep.value)
     expect(replay.active.value).toMatchObject({ arrived: true, actual: null, error: null, sensitivity: false })
   })
 
@@ -229,7 +275,7 @@ describe('historical replay', () => {
     replay.model.value = 'gru'
     replay.horizon.value = 30
     expect(replay.active.value).toMatchObject({ model: 'dcrnn', horizon: 60 })
-    replay.setStep(1)
+    await replay.setStep(1)
     api.forecast.mockRejectedValueOnce(new Error('Unavailable'))
     const replacement = replay.requestForecast()
     expect(replay.active.value?.model).toBe('dcrnn')
@@ -285,6 +331,104 @@ describe('historical replay', () => {
     expect(replay.metricRows.value).toHaveLength(1)
     expect(replay.historyRequest.error.value).toBe('')
   })
+
+  it('loads geography once and keeps snapshot updates independent of sensor selection', async () => {
+    const { replay, api } = await setup()
+    expect(replay.geography.value?.metadata.sensors).toHaveLength(2)
+    expect(replay.networkRows.value.map(row => row.speed_mph)).toEqual([0, 56])
+    replay.sensor.value = '007'
+    await flushPromises()
+    expect(api.networkObservations).toHaveBeenCalledTimes(1)
+    replay.setStep(1)
+    await flushPromises()
+    expect(replay.networkRows.value[0].timestamp).toBe(lastOrigin)
+    expect(api.spatialMetadata).toHaveBeenCalledTimes(1)
+    expect(api.spatialRoads).toHaveBeenCalledTimes(1)
+  })
+
+  it('retains the current network while advancing and ignores superseded responses', async () => {
+    const { replay, api } = await setup()
+    let resolve!: (rows: Awaited<ReturnType<ReplayApi['networkObservations']>>) => void
+    api.networkObservations.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+    const previous = replay.networkRows.value
+    replay.setStep(1)
+    expect(replay.networkRows.value).toBe(previous)
+    expect(replay.networkTimestamp.value).toBe(start)
+    const staleSignal = api.networkObservations.mock.lastCall![0]
+    replay.setStep(0)
+    await flushPromises()
+    expect(staleSignal.aborted).toBe(true)
+    resolve([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 99 },
+      { timestamp: lastOrigin, sensor_id: '007', speed_mph: 99 }])
+    await flushPromises()
+    expect(replay.networkRows.value.map(row => row.speed_mph)).toEqual([0, 56])
+    expect(replay.networkRows.value.every(row => row.timestamp === start)).toBe(true)
+  })
+
+  it('commits complete frames while seeking forward or backward', async () => {
+    const { replay, api } = await setup()
+    let finish!: (rows: Awaited<ReturnType<ReplayApi['networkObservations']>>) => void
+    api.networkObservations.mockImplementationOnce(() => new Promise(done => { finish = done }))
+    replay.setStep(2)
+    expect(replay.networkTimestamp.value).toBe(start)
+    expect(replay.networkRows.value.map(row => row.speed_mph)).toEqual([0, 56])
+    const next = tick(start, 10)
+    finish([{ timestamp: next, sensor_id: '773869', speed_mph: 35 },
+      { timestamp: next, sensor_id: '007', speed_mph: 63 }])
+    await flushPromises()
+    expect(replay.networkTimestamp.value).toBe(next)
+    expect(replay.networkRows.value.map(row => row.speed_mph)).toEqual([35, 63])
+
+    api.networkObservations.mockImplementationOnce(() => new Promise(done => { finish = done }))
+    replay.setStep(1)
+    expect(replay.networkTimestamp.value).toBe(next)
+    expect(replay.cursor.value).toBe(next)
+    expect(replay.requestedCursor.value).toBe(lastOrigin)
+    expect(replay.networkRows.value.map(row => row.speed_mph)).toEqual([35, 63])
+    finish([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 0 },
+      { timestamp: lastOrigin, sensor_id: '007', speed_mph: 56 }])
+    await flushPromises()
+    expect(replay.networkTimestamp.value).toBe(lastOrigin)
+    expect(replay.networkRows.value.map(row => row.speed_mph)).toEqual([0, 56])
+    const calls = api.networkObservations.mock.calls.length
+    await replay.setStep(0)
+    expect(replay.networkTimestamp.value).toBe(start)
+    expect(replay.networkRows.value.map(row => row.speed_mph)).toEqual([0, 56])
+    expect(api.networkObservations).toHaveBeenCalledTimes(calls)
+  })
+
+  it('rejects incompatible snapshots and coordinates, and allows retries', async () => {
+    const api = fixture()
+    api.spatialMetadata.mockResolvedValueOnce({ ...(await api.spatialMetadata(new AbortController().signal)), sensors: [] })
+    api.networkObservations.mockResolvedValueOnce([{ timestamp: start, sensor_id: '007', speed_mph: 12 }])
+    const { replay } = await setup(api)
+    expect(replay.geography.value).toBeUndefined()
+    expect(replay.geographyRequest.error.value).toContain('sensor order')
+    expect(replay.networkRequest.error.value).toContain('timestamps or sensor order')
+    expect(replay.networkRows.value).toEqual([])
+    await Promise.all([replay.loadGeography(), replay.loadNetwork()])
+    expect(replay.geography.value?.metadata.sensors).toHaveLength(2)
+    expect(replay.networkRows.value).toHaveLength(2)
+  })
+
+  it('retains the confirmed frame on failed seeks and retries the requested time', async () => {
+    const { replay, api } = await setup()
+    api.observations.mockRejectedValueOnce(new Error('History unavailable'))
+    await replay.setStep(2)
+    expect(replay.cursor.value).toBe(start)
+    expect(replay.networkTimestamp.value).toBe(start)
+    expect(replay.history.value[0].timestamp).toBe(start)
+    expect(replay.networkRequest.error.value).toBe('History unavailable')
+    api.observations.mockResolvedValueOnce([])
+    await replay.loadNetwork()
+    expect(replay.cursor.value).toBe(start)
+    expect(replay.networkRequest.error.value).toContain('does not match')
+    await replay.loadNetwork()
+    expect(replay.cursor.value).toBe(tick(start, 10))
+    expect(replay.history.value[0].timestamp).toBe(replay.cursor.value)
+    expect(replay.networkTimestamp.value).toBe(replay.cursor.value)
+    expect(replay.networkRequest.error.value).toBe('')
+  })
 })
 
 it('passes a naive timestamp, sensor string and cancellation signal to the configured API', async () => {
@@ -301,8 +445,7 @@ it('passes a naive timestamp, sensor string and cancellation signal to the confi
 })
 
 
-it('disables requests after the final origin and re-enables the button when jumping back', async () => {
-  const api = fixture()
+function mockBrowserApi(api: ReturnType<typeof fixture>) {
   vi.stubGlobal('fetch', vi.fn(async (...args: [URL, { signal: AbortSignal }]) => {
     const [url, { signal }] = args
     const params = url.searchParams
@@ -310,11 +453,19 @@ it('disables requests after the final origin and re-enables the button when jump
       '/api/health': () => api.health(signal),
       '/api/metadata': () => api.metadata(signal),
       '/api/metrics': () => api.metrics(signal),
-      '/api/observations': () => api.observations(signal, params.get('timestamp')!, params.get('sensor_id')!),
+      '/api/observations': () => params.has('sensor_id')
+        ? api.observations(signal, params.get('timestamp')!, params.get('sensor_id')!)
+        : api.networkObservations(signal, params.get('timestamp')!),
+      '/api/spatial/metadata': () => api.spatialMetadata(signal),
+      '/api/spatial/roads': () => api.spatialRoads(signal),
     }[url.pathname]
     if (!data) throw new Error('Unexpected request: ' + url.pathname)
     return { ok: true, json: data }
   }))
+}
+
+it('disables requests after the final origin and re-enables the button when jumping back', async () => {
+  mockBrowserApi(fixture())
   wrapper = mount(App)
   await flushPromises()
   const request = wrapper.findAll('button').find(button => button.text() === 'Request forecast')!
@@ -330,4 +481,109 @@ it('disables requests after the final origin and re-enables the button when jump
   expect(wrapper.get('[data-testid="cursor"]').text()).toBe('2012-06-27 22:55:00')
   expect(request.element.disabled).toBe(false)
   expect(wrapper.find('#forecast-unavailable').exists()).toBe(false)
+})
+
+it('synchronizes map clicks, sensor search, selected observation and replay timestamp', async () => {
+  const api = fixture()
+  mockBrowserApi(api)
+  wrapper = mount(App)
+  await flushPromises()
+  const marker = wrapper.get('[data-testid="map-selection"]')
+  const select = wrapper.get<HTMLSelectElement>('select[aria-label="Selected sensor"]')
+  expect(select.element.value).toBe('773869')
+  expect(wrapper.get('[data-testid="network-zeros"]').text()).toBe('1')
+  expect(wrapper.get('[data-testid="selected-speed"]').text()).toContain('0.00')
+  await marker.trigger('click')
+  await flushPromises()
+  expect(select.element.value).toBe('007')
+  expect(api.observations.mock.lastCall![2]).toBe('007')
+  expect(wrapper.get('[data-testid="selected-speed"]').text()).toContain('56.00')
+  await wrapper.get('input[type="search"]').setValue('773869')
+  await select.setValue('773869')
+  await flushPromises()
+  expect(marker.attributes('data-selected')).toBe('773869')
+  await wrapper.get('button[aria-label="Next five minutes"]').trigger('click')
+  await flushPromises()
+  expect(marker.attributes('data-timestamp')).toBe(lastOrigin)
+  expect(wrapper.get('[data-testid="map-timestamp"]').text()).toBe(lastOrigin.replace('T', ' '))
+  expect(api.networkObservations).toHaveBeenCalledTimes(2)
+})
+
+it('shows geographic and snapshot failure states with retry controls', async () => {
+  const api = fixture()
+  api.spatialRoads.mockRejectedValueOnce(new Error('Roads unavailable'))
+  api.networkObservations.mockRejectedValueOnce(new Error('Snapshot unavailable'))
+  mockBrowserApi(api)
+  wrapper = mount(App)
+  await flushPromises()
+  expect(wrapper.text()).toContain('Roads unavailable')
+  expect(wrapper.text()).toContain('Snapshot unavailable')
+  expect(wrapper.find('[data-testid="map-selection"]').exists()).toBe(false)
+  await wrapper.findAll('button').find(button => button.text() === 'Retry geography')!.trigger('click')
+  await wrapper.findAll('button').find(button => button.text() === 'Retry network observations')!.trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-testid="map-selection"]').exists()).toBe(true)
+  expect(wrapper.get('[data-testid="network-zeros"]').text()).toBe('1')
+})
+
+it('keeps the map, summary and sensor reading visible during a delayed forward update', async () => {
+  const api = fixture()
+  mockBrowserApi(api)
+  wrapper = mount(App)
+  await flushPromises()
+  let finish!: (rows: Awaited<ReturnType<ReplayApi['networkObservations']>>) => void
+  api.networkObservations.mockImplementationOnce(() => new Promise(done => { finish = done }))
+  await wrapper.get('button[aria-label="Next five minutes"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[data-testid="cursor"]').text()).toBe(start.replace('T', ' '))
+  expect(wrapper.get('[data-testid="seek-status"]').text()).toContain(lastOrigin.replace('T', ' '))
+  expect(wrapper.get('[data-testid="map-timestamp"]').text()).toBe(start.replace('T', ' '))
+  expect(wrapper.get('[data-testid="map-selection"]').attributes('data-timestamp')).toBe(start)
+  expect(wrapper.get('[data-testid="network-available"]').text()).toBe('2 / 2')
+  expect(wrapper.get('[data-testid="selected-speed"]').text()).toContain('0.00')
+  expect(wrapper.text()).not.toContain('Loading current observations')
+  finish([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 35 },
+    { timestamp: lastOrigin, sensor_id: '007', speed_mph: 50 }])
+  await flushPromises()
+  expect(wrapper.get('[data-testid="map-timestamp"]').text()).toBe(lastOrigin.replace('T', ' '))
+  expect(wrapper.get('[data-testid="selected-speed"]').text()).toContain('35.00')
+})
+
+it('keeps a complete verified frame visible while the timeline seeks backward to an uncached time', async () => {
+  const api = fixture()
+  mockBrowserApi(api)
+  wrapper = mount(App)
+  await flushPromises()
+  const timeline = wrapper.get<HTMLInputElement>('#timeline')
+  await timeline.setValue(4)
+  await flushPromises()
+  const confirmed = tick(start, 20)
+  expect(wrapper.get('[data-testid="cursor"]').text()).toBe(confirmed.replace('T', ' '))
+
+  let finishNetwork!: (rows: Awaited<ReturnType<ReplayApi['networkObservations']>>) => void
+  let finishHistory!: (rows: Awaited<ReturnType<ReplayApi['observations']>>) => void
+  api.networkObservations.mockImplementationOnce(() => new Promise(done => { finishNetwork = done }))
+  api.observations.mockImplementationOnce(() => new Promise(done => { finishHistory = done }))
+  await timeline.setValue(1)
+  await flushPromises()
+  expect(timeline.element.value).toBe('1')
+  expect(wrapper.get('[data-testid="seek-status"]').text()).toContain(lastOrigin.replace('T', ' '))
+  expect(wrapper.get('[data-testid="cursor"]').text()).toBe(confirmed.replace('T', ' '))
+  expect(wrapper.get('[data-testid="map-timestamp"]').text()).toBe(confirmed.replace('T', ' '))
+  expect(wrapper.get('[data-testid="network-available"]').text()).toBe('2 / 2')
+  expect(wrapper.text()).toContain(`As of ${confirmed.replace('T', ' ')}`)
+  expect(wrapper.text()).not.toContain('Loading current observations')
+  expect(wrapper.text()).not.toContain('Loading observations')
+
+  finishNetwork([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 35 },
+    { timestamp: lastOrigin, sensor_id: '007', speed_mph: 50 }])
+  await flushPromises()
+  expect(wrapper.get('[data-testid="cursor"]').text()).toBe(confirmed.replace('T', ' '))
+  expect(wrapper.get('[data-testid="map-timestamp"]').text()).toBe(confirmed.replace('T', ' '))
+  finishHistory([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 35 }])
+  await flushPromises()
+  expect(wrapper.get('[data-testid="cursor"]').text()).toBe(lastOrigin.replace('T', ' '))
+  expect(wrapper.get('[data-testid="map-timestamp"]').text()).toBe(lastOrigin.replace('T', ' '))
+  expect(wrapper.get('[data-testid="selected-speed"]').text()).toContain('35.00')
+  expect(wrapper.text()).toContain(`As of ${lastOrigin.replace('T', ' ')}`)
 })

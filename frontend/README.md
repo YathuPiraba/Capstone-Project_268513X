@@ -2,6 +2,35 @@
 
 The dashboard uses Vue 3, TypeScript, Vite, Tailwind CSS, ECharts and Lucide. It reads historical METR-LA speeds, frozen forecasts and published held-out test metrics from the local FastAPI service. The replay begins at the first locked-test forecast origin and ends at the last observation.
 
+## Geographic Control Center
+
+The Control Center retrieves the 207 verified sensor locations and 4,736 OSM highway ways once from the local spatial API. It applies a local equirectangular projection to the road vertices and sensor coordinates using the same horizontal and vertical distance scale. ECharts reuses a static SVG map graphic generated from the original highway lines. A stable scatter series displays individual sensor markers; observation changes update only marker data, preserving the geographic zoom and center. Roads remain neutral and carry no estimated traffic speeds.
+
+The five-minute timeline separates the requested time from the confirmed replay frame. A seek loads the network snapshot and selected sensor's 12-step history in parallel, checks timestamps and canonical sensor alignment, then publishes the complete frame together. Superseded requests are aborted and their responses ignored. During forward or backward seeking, the map, summary, chart and confirmed replay clock remain at their last verified timestamp, with the pending target shown beside the timeline. A failed seek preserves the confirmed frame and can be retried. The 24 most recently acquired network snapshots are held locally for reuse. Forecast requests are disabled until the requested frame is ready, and forecast actuals are hidden immediately when seeking backward before the target. Selection through a marker, search or sensor dropdown updates the inspection and existing forecast controls.
+
+| Observed speed display | Marker |
+| --- | --- |
+| At least 40 mph | Teal circle |
+| 20 to below 40 mph | Amber circle |
+| Nonzero below 20 mph | Coral circle |
+| Recorded zero | Violet diamond |
+| Missing or unavailable | Hollow grey circle |
+| Selected sensor | Larger marker with a light outline |
+
+These fixed bands describe observed speed for visualization. Positive-speed marker diameters vary across a fixed visual scale of 0–80 mph and transition over 150 milliseconds on forward steps. The circles remain at their actual sensor positions; zero and unavailable readings retain distinct symbols. Recorded zeros have uncertain meaning. The visible network mean includes finite recorded zeros and excludes unavailable readings. All raw values remain available without clipping or conversion. Use the zoom controls or wheel to zoom, drag the geographic view to pan, and use the reset control to return to the initial view. Hover a marker to inspect its sensor ID, timestamp and observed speed; click it to select the sensor. Full forecast request, pinned target visibility, comparison and locked-test metrics remain available.
+
+METR-LA traffic observations date from 2012. The highway geometry was acquired from modern OpenStreetMap on 18 December 2026. Road proximity does not establish a validated sensor-to-road association, and the map geometry is separate from the DCGRU weighted adjacency. The map displays OpenStreetMap attribution and uses local assets restored as described in [geographic data setup](../data/spatial/README.md). The sensor coordinate CSV remains local and Git-ignored. There are no external map tiles or geographic requests during replay.
+
+### Browser verification
+
+On 18 December 2026, a local Chrome session at 1440 × 1000 verified all 207 markers, road rendering, a real marker click (sensor 717804), hover, button and wheel zoom, drag pan, reset, sensor search (767541), all three playback rates, target visibility and rewind. A recorded-zero observation at sensor 716939 was shown at 2012-06-04 04:40:00. A check at width 390 pixels found no horizontal page overflow. The browser reported zero console warnings and errors. The road and spatial metadata endpoints were each requested once during the navigation and replay sequence.
+
+Representative local development-browser measurements across two warm reloads were 251–313 ms to the first current map canvas, 64–74 ms from marker click to the selected sensor update, and 95–127 ms for ten direct five-minute steps (click to current snapshot and animation frames). Playback first-update times measured 1,087–1,094 ms, 578–590 ms and 341–343 ms at 1×, 2× and 4×, including the configured playback delays and browser automation overhead. The zoom, center and all marker positions were preserved across the replay steps. The final browser resource list contained only local resources. These measurements describe the local verification session.
+
+A follow-up browser check delayed genuine network snapshot responses by 500 ms. Across five distinct replay snapshots and 48 sampled display states at 4×, the map and summary retained all 207 available readings without an unavailable-state flash. The observed timestamp stayed at or before the cursor, the zoom and center were preserved, and rewinding to a cached snapshot required no additional network request. The first forward step changed 205 measured speeds and resized 204 markers using their genuine values.
+
+The subsequent atomic timeline verification delayed the genuine network and history responses by 450 and 750 ms respectively. Long-range forward and backward seeks, a rapid sequence of slider changes, and four distinct playback frames across 63 sampled states kept the clock, map and available-reading summary together, with no incomplete-frame flashes. Seeking backward to 2012-06-18 15:30:00 displayed the verified 207 readings, 11 recorded zeros and the selected sensor's 65 mph measurement once the complete frame arrived.
+
 ## Run locally
 
 Use **Node.js 22.12 or newer within the Node 22 series**. The dependency lockfile was verified on Node 22.22.2. Start FastAPI from the repository root after following the [API setup and artifact restoration guide](../docs/api.md).

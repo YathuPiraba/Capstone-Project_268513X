@@ -60,7 +60,37 @@
   .details { @apply grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm; }
   .details dt { @apply text-muted; }
   .details dd { @apply m-0 break-words text-right tabular-nums; }
-  .workspace { @apply lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]; }
-  .comparison { @apply lg:grid-cols-2; }
+  .network-summary { @apply grid grid-cols-2 divide-x divide-line rounded-xl border border-line bg-[#101b2d] sm:grid-cols-4; }
+  .network-summary > div { @apply flex min-w-0 flex-col gap-1 px-4 py-3; }
+  .network-summary span { @apply text-xs text-muted; }
+  .network-summary strong { @apply text-xl font-semibold tabular-nums text-ink; }
+  .network-summary small { @apply text-xs font-medium text-muted; }
+  .control-workspace { @apply grid items-stretch gap-4 lg:grid-cols-[minmax(0,2.15fr)_minmax(0,1fr)]; }
+  .map-workspace, .sensor-workspace { @apply contents lg:grid lg:min-w-0 lg:gap-4; }
+  .map-workspace { @apply lg:grid-rows-[minmax(0,1fr)]; }
+  .sensor-workspace { @apply lg:grid-rows-[minmax(0,1fr)_auto]; }
+  .geographic-panel { @apply flex min-w-0 flex-col; }
+  .map-frame { @apply relative flex min-h-[360px] flex-1 overflow-hidden rounded-xl border border-[#263a50] bg-[#091321]; }
+  .geographic-canvas { @apply h-full w-full flex-1; }
+  .map-unavailable { @apply grid min-h-[360px] flex-1 place-items-center rounded-xl border border-dashed border-line bg-[#091321] px-6 text-center text-sm text-muted; }
+  @media (min-width: 1024px) {
+    .geographic-canvas, .map-unavailable { min-height: clamp(350px, calc(100vh - 575px), 530px); }
+  }
+  .map-overlay { @apply absolute z-10; }
+  .map-tools { @apply right-3 top-3 flex flex-col gap-1.5; }
+  .map-tools button { @apply grid size-9 place-items-center rounded-lg border-line bg-[#142237] p-0; }
+  .map-orientation { @apply left-4 top-3 flex flex-col items-center font-mono text-xs font-medium text-muted; }
+  .map-orientation span:first-child { @apply text-xl leading-none text-ink; }
+  .map-attribution { @apply absolute bottom-2 right-3 z-10 rounded bg-[#0b1524]/90 px-2 py-1 text-[10px] text-muted underline decoration-[#596b83]; }
+  .speed-legend { @apply mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted; }
+  .speed-legend > span { @apply inline-flex items-center gap-1.5; }
+  .speed-dot { @apply inline-block size-2.5 shrink-0 rounded-full; background: var(--marker-color); }
+  .speed-dot.zero { @apply rotate-45 rounded-[1px]; }
+  .speed-dot.missing { background: transparent; border: 1.5px solid var(--marker-color); }
+  .speed-dot.selected { @apply size-3.5 border-2 border-ink bg-teal; }
+  .replay-controls { @apply mt-4 border-t border-line pt-4; }
+  .provenance { @apply text-xs leading-relaxed text-muted; }
+  .provenance summary { @apply cursor-pointer font-medium text-ink; }
+  .provenance p { @apply mt-2; }
 }
 

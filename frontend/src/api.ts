@@ -23,6 +23,32 @@ export interface Observation {
   speed_mph: number | null
 }
 
+export interface SensorLocation {
+  sensor_id: string
+  latitude: number
+  longitude: number
+}
+
+export interface SpatialMetadata {
+  sensors: SensorLocation[]
+  bounds: { south: number; west: number; north: number; east: number }
+  provenance: {
+    roads: { feature_count: number; vertex_count: number; geometry_bounds: [number, number, number, number];
+      attribution: string; copyright_url: string; sha256: string }
+  }
+}
+
+export interface HighwayGeometry {
+  type: 'FeatureCollection'
+  attribution: string
+  license: string
+  features: {
+    type: 'Feature'
+    properties: { osm_id: number; highway: string }
+    geometry: { type: 'LineString'; coordinates: [number, number][] }
+  }[]
+}
+
 export interface Forecast {
   sensor_id: string
   model: Model
@@ -64,6 +90,10 @@ export function createReplayApi(
     metadata: (signal: AbortSignal) => get<Metadata>('metadata', signal),
     observations: (signal: AbortSignal, timestamp: string, sensor: string) =>
       get<Observation[]>('observations', signal, { timestamp, sensor_id: sensor, history_steps: '12' }),
+    networkObservations: (signal: AbortSignal, timestamp: string) =>
+      get<Observation[]>('observations', signal, { timestamp }),
+    spatialMetadata: (signal: AbortSignal) => get<SpatialMetadata>('spatial/metadata', signal),
+    spatialRoads: (signal: AbortSignal) => get<HighwayGeometry>('spatial/roads', signal),
     forecast: (signal: AbortSignal, origin: string, sensor: string, model: Model, horizon: Horizon) =>
       get<Forecast>('forecasts', signal, {
         origin_timestamp: origin, sensor_id: sensor, model, horizon_minutes: String(horizon),

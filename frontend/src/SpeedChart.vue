@@ -26,6 +26,10 @@ function draw() {
   const max = last ? Math.max(time(last.timestamp), marker ? target : -Infinity) : undefined
   const crossesMidnight = min !== undefined && max !== undefined
     && new Date(min).toISOString().slice(0, 10) !== new Date(max).toISOString().slice(0, 10)
+  const displayedSpeeds = [...props.history.map(row => row.speed_mph), marker?.prediction, marker?.actual]
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  const speedMin = Math.floor(Math.min(0, ...displayedSpeeds) / 10) * 10
+  const speedMax = Math.ceil(Math.max(70, ...displayedSpeeds) / 10) * 10
   chart?.dispatchAction({ type: 'hideTip' })
   chart?.setOption({
     useUTC: true,
@@ -61,6 +65,8 @@ function draw() {
       type: 'value',
       name: 'mph',
       nameGap: 7,
+      min: speedMin,
+      max: speedMax,
       axisLabel: { color: '#a8b8cd' },
       splitLine: { lineStyle: { color: '#23334b' } },
     },
