@@ -98,3 +98,34 @@ both evaluation policies.
 
 Run `python -m pytest -q` from the repository root. The real-data API test
 requires the verified CSV and all four frozen prediction archives.
+
+## Spatial Control Center foundation
+
+The optional spatial endpoints use local assets described in
+[geographic data setup](../data/spatial/README.md). `/api/spatial/metadata`
+returns verified coordinates in canonical order, the acquisition bounds and
+asset provenance. `/api/spatial/roads` returns highway GeoJSON. Both return
+HTTP 503 if the local assets are missing. The verified four-part OpenStreetMap
+extract is supplied as a local GeoJSON file. The geographic endpoints make no
+external geographic requests during runtime.
+
+The network forecast uses the existing replay indexes and frozen predictions:
+
+```powershell
+Invoke-RestMethod "$api/forecasts/network?origin_timestamp=2012-06-27T22:55:00&model=dcrnn&horizon_minutes=60"
+Invoke-RestMethod "$api/observations?timestamp=2012-06-27T23:55:00"
+```
+
+`/api/forecasts/network` accepts the same models, origin timestamps and horizons
+as the existing single-sensor request. It returns the model, horizon, origin,
+target and `forecasts` list containing 207 `sensor_id` and `prediction_mph`
+objects in canonical order. Values retain the original saved precision and
+non-finite values are represented as JSON `null`. Unknown forecast origins
+return HTTP 404 and invalid model, horizon or timestamp formats return HTTP 422.
+
+Target observations come from the existing observation snapshot endpoint. The
+subsequent geographic replay can derive the eligibility flags from the finite
+and nonzero target values; the raw observation and frozen masks have matching
+semantics. Target actuals, errors and eligibility must be displayed only at or
+after the pinned target time, and hidden on rewind. Historical replay visibility
+is a presentation convention for this local dataset.

@@ -1,0 +1,110 @@
+{
+  "coordinates": {
+    "source": "https://github.com/liyaguang/DCRNN/blob/602afd9d767d3aa1c9b3eac51710d6aeee12c227/data/sensor_graph/graph_sensor_locations.csv",
+    "source_revision": "602afd9d767d3aa1c9b3eac51710d6aeee12c227",
+    "sha256": "6c5e1b3d2a9462d2dbf7f8031fa62fd5e16c6000e4a1cbe8c0023c55ccc8c5c0",
+    "bytes": 6548,
+    "sensor_count": 207,
+    "redistribution": "Unresolved; obtain the original CSV locally."
+  },
+  "roads": {
+    "method": "partitioned_overpass",
+    "query": "[out:json][timeout:60];way[\"highway\"~\"^(motorway|motorway_link|trunk|trunk_link)$\"](34.03,-118.55,34.24,-118.16);out geom;",
+    "partitions": [
+      {
+        "bounds": [
+          34.03,
+          -118.55,
+          34.135,
+          -118.355
+        ],
+        "query": "[out:json][timeout:60];way[\"highway\"~\"^(motorway|motorway_link|trunk|trunk_link)$\"](34.03,-118.55,34.135,-118.355);out geom;",
+        "endpoint": "https://overpass-api.de/api/interpreter",
+        "snapshot_utc": "2026-12-18T02:58:13Z",
+        "acquired_utc": "2026-12-18T03:00:29.568629+00:00",
+        "feature_count": 499,
+        "bytes": 448908,
+        "sha256": "2aed3d6e7b4c8526654e2d58445f31ac131ad81eb5cc2c3a5f1fcbf554b3676d"
+      },
+      {
+        "bounds": [
+          34.03,
+          -118.355,
+          34.135,
+          -118.16
+        ],
+        "query": "[out:json][timeout:60];way[\"highway\"~\"^(motorway|motorway_link|trunk|trunk_link)$\"](34.03,-118.355,34.135,-118.16);out geom;",
+        "endpoint": "https://overpass-api.de/api/interpreter",
+        "snapshot_utc": "2026-12-18T02:59:32Z",
+        "acquired_utc": "2026-12-18T03:01:25.154117+00:00",
+        "feature_count": 2143,
+        "bytes": 1900428,
+        "sha256": "221d1b0c5af3c81f83837418d47232c58de74cf880b6e2d5c5c948d3b4355e46"
+      },
+      {
+        "bounds": [
+          34.135,
+          -118.55,
+          34.24,
+          -118.355
+        ],
+        "query": "[out:json][timeout:60];way[\"highway\"~\"^(motorway|motorway_link|trunk|trunk_link)$\"](34.135,-118.55,34.24,-118.355);out geom;",
+        "endpoint": "https://overpass-api.de/api/interpreter",
+        "snapshot_utc": "2026-12-18T03:00:26Z",
+        "acquired_utc": "2026-12-18T03:02:12.068897+00:00",
+        "feature_count": 1024,
+        "bytes": 932525,
+        "sha256": "b0c060451badf0df132ba8dacca2bd9a0cd903992490e36ee8460b14bba4aee8"
+      },
+      {
+        "bounds": [
+          34.135,
+          -118.355,
+          34.24,
+          -118.16
+        ],
+        "query": "[out:json][timeout:60];way[\"highway\"~\"^(motorway|motorway_link|trunk|trunk_link)$\"](34.135,-118.355,34.24,-118.16);out geom;",
+        "endpoint": "https://overpass-api.de/api/interpreter",
+        "snapshot_utc": "2026-12-18T03:01:37Z",
+        "acquired_utc": "2026-12-18T03:02:53.663201+00:00",
+        "feature_count": 1092,
+        "bytes": 994523,
+        "sha256": "d002a95aaefe2bfe57a03c02dfe03815add9f989e42fd416708fcdc4d38e44fb"
+      }
+    ],
+    "selection_bounds": [
+      34.03,
+      -118.55,
+      34.24,
+      -118.16
+    ],
+    "highway_classes": [
+      "motorway",
+      "motorway_link",
+      "trunk",
+      "trunk_link"
+    ],
+    "geometry_bounds": [
+      34.0218446,
+      -118.5532995,
+      34.2557997,
+      -118.1511701
+    ],
+    "boundary_handling": "Select ways with a vertex in a query partition; preserve complete way geometry, including endpoints beyond the selection bounds.",
+    "transformation": "Use original OSM IDs, highway class and unmodified lon/lat geometry; merge identical duplicate ways by ID and sort by ID.",
+    "source": "OpenStreetMap via Overpass API",
+    "attribution": "© OpenStreetMap contributors",
+    "copyright_url": "https://www.openstreetmap.org/copyright",
+    "license": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "feature_count": 4736,
+    "vertex_count": 24661,
+    "duplicates_removed": 22,
+    "bytes": 1230288,
+    "sha256": "e338b5a3a09b1d90fb294b61000d92567a3248b2a1ca7102554a27d395341617",
+    "proximity": {
+      "within_50_metres": 207,
+      "median_metres": 2.1160887028670774,
+      "maximum_metres": 11.88378369717787
+    }
+  }
+}

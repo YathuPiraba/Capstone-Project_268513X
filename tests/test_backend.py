@@ -1,6 +1,8 @@
 """Task 09 API contract and frozen-artifact integration checks."""
 
 import json
+import ipaddress
+import socket
 
 import numpy as np
 import pytest
@@ -12,7 +14,7 @@ from src.evaluation.comparison import PREDICTION_KEYS, artifact_specs
 
 
 @pytest.fixture
-def sample(monkeypatch):
+def sample(monkeypatch, tmp_path):
     start = "2012-06-04T04:40:00"
     times = np.arange(
         np.datetime64(start, "m"), np.datetime64("2012-06-04T05:45", "m"), np.timedelta64(5, "m")
@@ -38,7 +40,7 @@ def sample(monkeypatch):
         return data, {"metrics": []}
 
     monkeypatch.setattr(api, "load_replay", load)
-    with TestClient(api.create_app()) as client:
+    with TestClient(api.create_app(root=tmp_path)) as client:
         yield client, data
     assert len(calls) == 1
 
@@ -101,6 +103,31 @@ def test_invalid_requests_and_cors(sample):
     )
 
 
+def test_network_forecast_contract(sample):
+    client, data = sample
+    for model, predictions in data.predictions.items():
+        for index, horizon in enumerate(data.horizons):
+            params = forecast_params(model=model, horizon=horizon)
+            params.pop("sensor_id")
+            response = client.get("/api/forecasts/network", params=params)
+            assert response.status_code == 200
+            assert response.json() == {
+                "model": model, "horizon_minutes": horizon,
+                "origin_timestamp": params["origin_timestamp"],
+                "target_timestamp": api.timestamp_text(data.targets[0, index]),
+                "forecasts": [{"sensor_id": "007", "prediction_mph": float(predictions[0, index, 0])}],
+            }
+    for overrides, status in (({"model": "other"}, 422), ({"horizon_minutes": 5}, 422),
+                              ({"origin_timestamp": "bad"}, 422),
+                              ({"origin_timestamp": "2012-06-04T04:40:00Z"}, 422),
+                              ({"origin_timestamp": "2012-06-04T05:40:00"}, 404)):
+        params = {"model": "gru", "horizon_minutes": 15, "origin_timestamp": "2012-06-04T04:40:00"}
+        response = client.get("/api/forecasts/network", params={**params, **overrides})
+        assert response.status_code == status
+    for endpoint in ("metadata", "roads"):
+        assert client.get(f"/api/spatial/{endpoint}").status_code == 503
+
+
 def test_startup_fails_for_missing_input(tmp_path):
     with pytest.raises(FileNotFoundError, match="Missing prediction artifact"):
         with TestClient(api.create_app(root=tmp_path)):
@@ -118,12 +145,29 @@ def test_startup_rejects_modified_frozen_input(tmp_path):
             pytest.fail("Service accepted a modified prediction archive")
 
 
-def test_real_artifact_replay():
+def test_real_artifact_replay(monkeypatch):
     root = api.ROOT
     specs = artifact_specs(root)
     csv = root / "data/raw/metr-la/METR-LA.csv"
     if not all(path.is_file() for path in [csv, *(s.artifact_path for s in specs)]):
         pytest.skip("Verified local METR-LA CSV and all four frozen prediction archives are required")
+    connect = socket.socket.connect
+
+    def local_connection_only(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6):
+            host = address[0]
+            assert host == "localhost" or ipaddress.ip_address(host).is_loopback, host
+        return connect(sock, address)
+
+    monkeypatch.setattr(socket.socket, "connect", local_connection_only)
+    load_spatial = api.load_spatial
+    spatial_loads = []
+
+    def count_spatial_load(root, sensors):
+        spatial_loads.append(root)
+        return load_spatial(root, sensors)
+
+    monkeypatch.setattr(api, "load_spatial", count_spatial_load)
     published = json.loads((root / "results/task08_comparison/overall_metrics.json").read_text())
     with TestClient(api.create_app(root=root, csv_path=csv)) as client:
         assert client.get("/api/health").json() == {"status": "ready"}
@@ -131,6 +175,16 @@ def test_real_artifact_replay():
         metadata = client.get("/api/metadata").json()
         assert metadata["source_artifact_sha256"] == published["source_artifact_sha256"]
         assert len(metadata["sensor_ids"]) == 207
+        spatial_dir = root / "data/spatial"
+        if (spatial_dir / "sensors.csv").is_file():
+            spatial_response = client.get("/api/spatial/metadata")
+            assert spatial_response.status_code == 200, spatial_response.text
+            spatial = spatial_response.json()
+            assert [sensor["sensor_id"] for sensor in spatial["sensors"]] == metadata["sensor_ids"]
+            assert spatial["provenance"] == json.loads((spatial_dir / "manifest.json").read_text(encoding="utf-8"))
+            road_response = client.get("/api/spatial/roads")
+            assert road_response.status_code == 200
+            assert road_response.json() == json.loads((spatial_dir / "highways.geojson").read_text(encoding="utf-8"))
         for spec in specs:
             with np.load(spec.artifact_path, allow_pickle=False) as frozen:
                 assert metadata["sensor_ids"] == frozen["sensor_ids"].tolist()
@@ -151,7 +205,31 @@ def test_real_artifact_replay():
                             assert result["finite_including_zero_mask"] is bool(frozen["finite_including_zero_mask"][cell])
                             actual = frozen["targets_mph"][cell]
                             assert result["actual_mph"] == (float(actual) if np.isfinite(actual) else None)
+                            network = client.get("/api/forecasts/network", params={
+                                "origin_timestamp": origin, "model": model,
+                                "horizon_minutes": horizon,
+                            })
+                            assert network.status_code == 200, network.text
+                            response = network.json()
+                            expected_predictions = frozen[PREDICTION_KEYS[model]][row, i]
+                            assert response == {
+                                "model": model, "horizon_minutes": horizon,
+                                "origin_timestamp": origin, "target_timestamp": result["target_timestamp"],
+                                "forecasts": [
+                                    {"sensor_id": sensor, "prediction_mph": api.speed(value)}
+                                    for sensor, value in zip(metadata["sensor_ids"], expected_predictions, strict=True)
+                                ],
+                            }
+                            target = client.get("/api/observations", params={
+                                "timestamp": response["target_timestamp"],
+                            }).json()
+                            assert [item["sensor_id"] for item in target] == metadata["sensor_ids"]
+                            actuals = np.array([item["speed_mph"] for item in target], dtype=frozen["targets_mph"].dtype)
+                            np.testing.assert_array_equal(actuals, frozen["targets_mph"][row, i])
+                            np.testing.assert_array_equal(np.isfinite(actuals), frozen["finite_including_zero_mask"][row, i])
+                            np.testing.assert_array_equal(np.isfinite(actuals) & (actuals != 0), frozen["primary_nonzero_mask"][row, i])
         timestamp = metadata["observations"]["end"]
         observations = client.get("/api/observations", params={"timestamp": timestamp}).json()
         assert [item["sensor_id"] for item in observations] == metadata["sensor_ids"]
         assert all(item["timestamp"] == metadata["observations"]["end"] for item in observations)
+        assert spatial_loads == [root]

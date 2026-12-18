@@ -16,6 +16,9 @@ __pycache__/
 
 /data/raw/pems-bay/
 
+# Coordinate redistribution rights remain unresolved; restore from the pinned source locally.
+/data/spatial/sensors.csv
+
 datasets/
 checkpoints/
 /models/

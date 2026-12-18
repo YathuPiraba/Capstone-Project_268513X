@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from backend.replay import load_replay, speed, timestamp_text
+from backend.spatial import load_spatial
 from src.evaluation.comparison import MODEL_LABELS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,19 @@ class Forecast(BaseModel):
     finite_including_zero_mask: bool
 
 
+class SensorPrediction(BaseModel):
+    sensor_id: str
+    prediction_mph: float | None
+
+
+class NetworkForecast(BaseModel):
+    model: Model
+    horizon_minutes: Horizon
+    origin_timestamp: str
+    target_timestamp: str
+    forecasts: list[SensorPrediction]
+
+
 class Metric(BaseModel):
     model_config = ConfigDict(frozen=True)
     model: Model
@@ -105,6 +119,13 @@ def timestamp_key(value: str) -> str:
     return parsed.isoformat()
 
 
+def forecast_index(data, origin_timestamp: str, horizon_minutes: int) -> tuple[int, int]:
+    if horizon_minutes not in data.horizons:
+        raise HTTPException(422, "horizon_minutes must be 15, 30 or 60")
+    row = lookup(data.origin_index, timestamp_key(origin_timestamp), "forecast origin")
+    return row, data.horizons.index(horizon_minutes)
+
+
 def create_app(
     root: Path | None = None,
     csv_path: Path | None = None,
@@ -120,6 +141,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         application.state.replay, published = load_replay(root, csv_path)
+        application.state.spatial = load_spatial(root, application.state.replay.sensors)
         application.state.metrics = Metrics(metrics=tuple(
             Metric.model_validate({
                 **row, "mae_mph": speed(row["mae_mph"]) if row["mae_mph"] is not None else None,
@@ -169,6 +191,24 @@ def create_app(
 
     errors = {404: {"model": Error}, 422: {"model": Error}}
 
+    spatial_errors = {503: {"model": Error}}
+
+    @application.get("/api/spatial/metadata", responses=spatial_errors)
+    def spatial_metadata(request: Request) -> dict:
+        """Verified sensor coordinates, geographic bounds and asset provenance."""
+        spatial = request.app.state.spatial
+        if spatial is None:
+            raise HTTPException(503, "Restore the local geographic assets to enable spatial endpoints")
+        return spatial.metadata
+
+    @application.get("/api/spatial/roads", responses=spatial_errors)
+    def spatial_roads(request: Request) -> dict:
+        """Local OpenStreetMap highway GeoJSON."""
+        spatial = request.app.state.spatial
+        if spatial is None:
+            raise HTTPException(503, "Restore the local geographic assets to enable spatial endpoints")
+        return spatial.roads
+
     @application.get("/api/observations", responses=errors)
     def observations(
         request: Request,
@@ -204,11 +244,9 @@ def create_app(
     ) -> Forecast:
         """Return one frozen forecast. Reveal its actual only when replay reaches the target."""
         data = request.app.state.replay
-        if horizon_minutes not in data.horizons:
-            raise HTTPException(422, "horizon_minutes must be 15, 30 or 60")
-        row = lookup(data.origin_index, timestamp_key(origin_timestamp), "forecast origin")
+        row, horizon = forecast_index(data, origin_timestamp, horizon_minutes)
         col = lookup(data.sensor_index, sensor_id, "sensor_id")
-        cell = (row, data.horizons.index(horizon_minutes), col)
+        cell = (row, horizon, col)
         return Forecast(
             sensor_id=sensor_id, model=model, horizon_minutes=horizon_minutes,
             origin_timestamp=timestamp_text(data.origins[row]),
@@ -216,6 +254,24 @@ def create_app(
             prediction_mph=speed(data.predictions[model][cell]), actual_mph=speed(data.actual[cell]),
             primary_nonzero_mask=bool(data.primary_mask[cell]),
             finite_including_zero_mask=bool(data.sensitivity_mask[cell]),
+        )
+
+    @application.get("/api/forecasts/network", responses=errors)
+    def network_forecast(
+        request: Request,
+        origin_timestamp: Annotated[str, Query(description="Timezone-naive ISO 8601 forecast origin")],
+        model: Model,
+        horizon_minutes: Annotated[int, Query(description="Forecast minutes: 15, 30 or 60")],
+    ) -> NetworkForecast:
+        """Return frozen predictions for the canonical sensor network."""
+        data = request.app.state.replay
+        row, horizon = forecast_index(data, origin_timestamp, horizon_minutes)
+        return NetworkForecast(
+            model=model, horizon_minutes=horizon_minutes,
+            origin_timestamp=timestamp_text(data.origins[row]),
+            target_timestamp=timestamp_text(data.targets[row, horizon]),
+            forecasts=[SensorPrediction(sensor_id=sensor, prediction_mph=speed(value))
+                       for sensor, value in zip(data.sensors, data.predictions[model][row, horizon], strict=True)],
         )
 
     @application.get("/api/metrics")
