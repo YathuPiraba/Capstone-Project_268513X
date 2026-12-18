@@ -1,4 +1,4 @@
-"""Run guarded Task 06 GRU smoke checks or owner-operated full training."""
+"""Run bounded GRU smoke checks or explicit full training."""
 
 from __future__ import annotations
 
@@ -381,7 +381,7 @@ def predict_locked_test(model, dataset, device, batch_size: int, workers: int) -
 
 
 def validate_completed_candidates(trials, configs) -> list[dict[str, object]]:
-    """Fail closed unless both approved best checkpoints and scores are complete."""
+    """Require both candidate best checkpoints and scores to be complete."""
     expected = {config.candidate_name: config for config in configs}
     if not isinstance(trials, list) or len(trials) != len(expected):
         raise ValueError("Finalization requires exactly two completed candidate trials")

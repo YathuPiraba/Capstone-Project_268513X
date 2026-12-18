@@ -1,7 +1,7 @@
 # UrbanFlow AI historical replay API
 
 The local FastAPI service reads historical METR-LA observations and serves the
-exact frozen forecasts used in Task 08. Forecast origins are limited to the
+exact frozen forecasts used in the published comparison. Forecast origins are limited to the
 locked test replay. Observation queries cover the full verified CSV, including
 the final forecast target 60 minutes after the last forecast origin.
 
@@ -15,12 +15,39 @@ the final forecast target 60 minutes after the last forecast origin.
    [dataset setup and checksums](../data/README.md).
 3. Copy the original `test_predictions_horizons.npz` files from preserved runs
    into `artifacts/task04_baselines/`, `artifacts/task05_xgboost/`, and
-   `artifacts/task07_dcrnn/`. The Task 06 archive and Task 04–08 JSON results
+   `artifacts/task07_dcrnn/`. The GRU archive and published JSON results
    are supplied by the repository. Compare restored archives with
    `source_artifact_sha256` in
-   [Task 08's published results](../results/task08_comparison/overall_metrics.json).
-   Obtain missing originals from the run owner or preserved backups. The service
-   requires those exact archives.
+   [published comparison results](../results/task08_comparison/overall_metrics.json).
+   Restore missing originals from preserved experiment backups. The service requires those exact archives. An examiner-accessible distribution method remains to be verified. The untracked archives total 45,496,421 bytes (43.39 MiB); together with the CSV, a clean checkout requires 117,964,083 additional bytes (112.50 MiB), excluding software dependencies.
+
+Runtime loading requires the verified speed CSV, the four prediction archives, the four model metric manifests and the comparison metrics manifest. Model checkpoints, graph pickle and sensor ID reference are needed for experiment reproduction; the replay service reads the frozen predictions and therefore does not load trained weights or graph supports.
+
+## Planned release assets and restoration
+
+Proposed release title: **UrbanFlow AI — Frozen Forecast Artifacts v1.0.0**. Proposed tag: `urbanflow-v1.0.0`, pointing to the final owner-approved stable commit. Additional versions should use distinct version tags and preserve the original published artifacts and checksums. The release is planned, and no assets or download URLs have been published.
+
+| Planned release asset | Restore to repository-relative path | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `urbanflow-v1.0.0-baseline-test_predictions_horizons.npz` | `artifacts/task04_baselines/test_predictions_horizons.npz` | 11,436,251 | `48FD54D29C5BDB130F978F2526865649BF247CE8D6C371C8807EE8DC4D5B4321` |
+| `urbanflow-v1.0.0-xgboost-test_predictions_horizons.npz` | `artifacts/task05_xgboost/test_predictions_horizons.npz` | 17,382,166 | `19AF5FC9C78053D8B7F61DDB7B5D9A7122765328B1403004E3E1E5429037D236` |
+| `urbanflow-v1.0.0-dcgru-test_predictions_horizons.npz` | `artifacts/task07_dcrnn/test_predictions_horizons.npz` | 16,678,004 | `1A34095B3FF057F719F1C2AA059E71928E7EEB1BE4F9F32C2A5B85550351A8E5` |
+
+The three assets total 45,496,421 bytes. Their distinct release names identify copies of the exact original files; restoration keeps the original repository filenames. The GRU archive is already tracked. Obtain the METR-LA CSV directly from Zenodo and follow [dataset setup](../data/README.md).
+
+### Examiner restoration after publication
+
+1. Check out the approved release tag in a fresh directory. Install dependencies as described in the README.
+2. Download the three uniquely named release assets from the approved GitHub Release to a separate download directory. Check their byte sizes and SHA-256 hashes against the release table before restoring them.
+3. Restore each to the corresponding original repository-relative path, renaming only the downloaded copy. Make the parent directory if necessary; preserve any existing frozen files.
+4. Verify the CSV and original graph/reference checksums. From the restored repository root, run `python scripts/run_comparative_analysis.py --verify-only` in the project environment. This validates all four archives, reconciles published metrics and writes no results.
+5. Start the backend and dashboard using the documented commands. Confirm service health and a real saved forecast.
+
+For release verification, perform steps 1–5 from a separate clean checkout using assets downloaded without owner-only credentials. Check that the release tag matches the accepted commit and that all downloaded files match these checksums. Local restoration has been tested; external download verification remains pending publication.
+
+### Proposed release attribution
+
+The assets contain selected historical METR-LA target observations, sensor IDs, time indices and evaluation masks, together with the UrbanFlow AI model forecasts. Attribute Semin Kwak, *PEMS-BAY and METR-LA in csv*, [Zenodo DOI 10.5281/zenodo.5724362](https://doi.org/10.5281/zenodo.5724362), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and the original DCRNN work (Li et al., ICLR 2018, [reference implementation](https://github.com/liyaguang/DCRNN)). Disclose the chronological held-out windows, selected horizons, computed eligibility masks and project-generated predictions as the derivative processing. Preserve any applicable existing notices. The source-data license declaration applies to covered materials; the project does not declare a new project-wide license. See [rights considerations](../data/README.md#attribution-and-redistribution).
 
 ## Configuration
 
@@ -30,7 +57,7 @@ a different root with the same `artifacts/` and `results/` layout, or set
 are resolved under the data root. A missing input or integrity mismatch
 prevents readiness. Startup validates and loads inputs once per worker.
 
-See the [README quick start](../README.md#task-09-historical-replay-api) for the
+See the [README quick start](../README.md#3-start-the-backend) for the
 launch command and Swagger UI. Browser CORS allows GET requests from
 `http://localhost:5173` and
 `http://127.0.0.1:5173`, the local Vue development origins.
@@ -61,10 +88,10 @@ target timestamps and the saved prediction and actual in mph.
 `primary_nonzero_mask` marks finite, nonzero targets used in the primary
 evaluation. `finite_including_zero_mask` marks all finite targets, including
 zeros, used in the sensitivity analysis. Recorded zeros remain zero. Non-finite values become JSON
-`null`. **Task 10 must reveal the target observation only when the replay
-cursor reaches or passes the corresponding target timestamp.** When the cursor
+`null`. **The dashboard reveals the target observation when the replay cursor reaches
+or passes the corresponding target timestamp and hides it again on rewind.** When the cursor
 moves past the last forecast origin, observations remain available through
-the last target. The metrics endpoint returns the published Task 08 rows under
+the last target. The metrics endpoint returns the published evaluation rows under
 both evaluation policies.
 
 ## Integration testing

@@ -9,7 +9,7 @@ import pandas as pd
 
 
 # All learned models receive the recorded speed value (standardized with the
-# training-only scaler) plus explicit masks. Task 03 performs no imputation.
+# training-only scaler) plus explicit masks. No imputation is performed.
 INPUT_ZERO_POLICY = "preserve_recorded_zeros_with_masks"
 
 

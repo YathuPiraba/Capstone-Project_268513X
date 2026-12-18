@@ -131,7 +131,7 @@ def create_app(
 
     application = FastAPI(
         title="UrbanFlow AI Historical Replay",
-        description="Historical METR-LA observations and frozen Task 08 model forecasts.",
+        description="Historical METR-LA observations and frozen held-out model forecasts.",
         lifespan=lifespan,
     )
     application.add_middleware(
@@ -220,7 +220,7 @@ def create_app(
 
     @application.get("/api/metrics")
     def metrics(request: Request) -> Metrics:
-        """Published Task 08 per-model, per-horizon MAE and RMSE under both masks."""
+        """Published per-model, per-horizon MAE and RMSE under both masks."""
         return request.app.state.metrics
 
     return application

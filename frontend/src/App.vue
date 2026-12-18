@@ -196,7 +196,7 @@ onMounted(connect)
 
         <section class="card min-w-0" aria-labelledby="metrics-title">
           <h2 id="metrics-title"><ArrowDownRight /> Locked-test performance</h2>
-          <p class="muted mt-1">Published Task 08 metrics across all eligible test observations.</p>
+          <p class="muted mt-1">Held-out test metrics across all eligible observations.</p>
           <div class="mt-3 grid gap-3 sm:grid-cols-[auto_1fr]">
             <label><span>Metric horizon</span><select v-model.number="metricHorizon">
               <option v-for="value in meta.horizon_minutes" :key="value" :value="value">+{{ value }} min</option>
@@ -206,6 +206,7 @@ onMounted(connect)
               <option value="all_finite_targets_including_zeros">Sensitivity · finite, including zeros</option>
             </select></label>
           </div>
+          <p class="muted mt-2">Recorded zeros have uncertain meaning. The primary policy excludes zero targets; the sensitivity policy includes all finite targets, including zeros.</p>
           <p v-if="metricsError" class="notice mt-3" role="alert">Could not load metrics. {{ metricsError }}
             <button @click="loadMetrics">Retry metrics</button></p>
           <p v-else-if="metricsLoading" class="muted mt-3" role="status">Loading published metrics…</p>

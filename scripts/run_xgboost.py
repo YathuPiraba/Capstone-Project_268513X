@@ -1,4 +1,4 @@
-"""Run the Task 05 XGBoost smoke check or owner-approved full experiment."""
+"""Run the XGBoost smoke check or explicit full experiment."""
 
 from __future__ import annotations
 

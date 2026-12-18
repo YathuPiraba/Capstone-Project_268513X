@@ -1,4 +1,4 @@
-"""Generate reproducible Task 08 comparisons from frozen prediction artifacts."""
+"""Generate reproducible comparisons from frozen prediction artifacts."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.evaluation.comparison import (  # noqa: E402
-    COMPARATORS,
     HORIZONS,
     MODEL_LABELS,
     PRIMARY_POLICY,

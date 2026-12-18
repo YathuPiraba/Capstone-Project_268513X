@@ -1,7 +1,7 @@
-"""Task 07 local smoke, GPU-probe preparation, training, and finalization entry point.
+"""Local smoke, GPU-probe preparation, training, and finalization entry point.
 
-Full training, GPU probing, and locked-test finalization are implemented for later
-owner-authorized use. This module does not execute any mode on import.
+Full training, GPU probing, and locked-test finalization require explicit execution.
+This module does not execute any mode on import.
 """
 
 from __future__ import annotations
@@ -567,7 +567,7 @@ def main() -> None:
     if args.finalize_only and args.resume:
         raise ValueError("Finalize-only cannot resume training")
     if args.graph_mode == "identity" and (args.full or args.finalize_only):
-        raise ValueError("Identity-only full experiments require separate owner approval")
+        raise ValueError("Identity-only full experiments are disabled in this workflow")
     if args.integrity_only:
         print(json.dumps(integrity_only(), indent=2)); return
     device = resolve_device(args.device)

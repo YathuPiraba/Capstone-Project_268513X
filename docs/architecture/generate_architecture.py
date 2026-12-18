@@ -152,7 +152,7 @@ def generate() -> None:
         0.080,
         0.130,
         "5  Historical replay application",
-        "Tasks 09–10 serve frozen test forecasts, observed speeds, and published metrics",
+        "The application serves frozen test forecasts, observed speeds, and published metrics",
     )
 
     # Data layer.
@@ -196,7 +196,7 @@ def generate() -> None:
             wrap=24,
         )
     # Evaluation layer: two evaluation paths merge at the aligned locked test,
-    # then produce frozen predictions consumed by Task 08. Comparative outputs
+    # then produce frozen predictions consumed by comparative analysis. Comparative outputs
     # are deliberately separate from the prediction artifacts.
     rounded_box(ax, 0.095, 0.348, 0.255, 0.030, "Deterministic baseline evaluation", facecolor=COLORS["evaluate"], weight="bold", fontsize=9.5)
     rounded_box(ax, 0.650, 0.348, 0.255, 0.030, "Learned-model training + validation-based selection", facecolor=COLORS["evaluate"], weight="bold", fontsize=9.5)
@@ -205,15 +205,15 @@ def generate() -> None:
     arrow(ax, (0.778, 0.346), (0.590, 0.333), color=COLORS["accent"], connection="arc3,rad=0.08")
 
     rounded_box(ax, 0.075, 0.248, 0.235, 0.030, "Frozen prediction artifacts\nmodel outputs • targets • timestamps • hashes", facecolor=COLORS["evaluate"], weight="bold", fontsize=9.2)
-    rounded_box(ax, 0.383, 0.248, 0.235, 0.030, "Task 08 comparative analysis\nMAE / RMSE at +15, +30, +60 minutes", facecolor=COLORS["evaluate"], weight="bold", fontsize=9.2)
+    rounded_box(ax, 0.383, 0.248, 0.235, 0.030, "Comparative model evaluation\nMAE / RMSE at +15, +30, +60 minutes", facecolor=COLORS["evaluate"], weight="bold", fontsize=9.2)
     rounded_box(ax, 0.690, 0.248, 0.235, 0.030, "Evaluation summaries and figures\nsensor • speed • temporal • bootstrap • zero sensitivity", facecolor=COLORS["evaluate"], fontsize=9.0)
     arrow(ax, (0.500, 0.296), (0.193, 0.283), color=COLORS["accent"], connection="arc3,rad=0.10")
     arrow(ax, (0.310, 0.263), (0.376, 0.263), color=COLORS["accent"])
     arrow(ax, (0.618, 0.263), (0.683, 0.263), color=COLORS["accent"])
 
     # Historical replay application.
-    rounded_box(ax, 0.180, 0.097, 0.270, 0.042, "Task 09 — FastAPI backend\nverified observations, forecasts, and metrics", facecolor=COLORS["application"], weight="bold", fontsize=9.6)
-    rounded_box(ax, 0.550, 0.097, 0.270, 0.042, "Task 10 — Vue 3 dashboard\nfive-minute replay • pinned forecasts • model comparison", facecolor=COLORS["application"], weight="bold", fontsize=9.6)
+    rounded_box(ax, 0.180, 0.097, 0.270, 0.042, "FastAPI backend\nverified observations, forecasts, and metrics", facecolor=COLORS["application"], weight="bold", fontsize=9.6)
+    rounded_box(ax, 0.550, 0.097, 0.270, 0.042, "Vue 3 dashboard\nfive-minute replay • pinned forecasts • model comparison", facecolor=COLORS["application"], weight="bold", fontsize=9.6)
     arrow(ax, (0.450, 0.118), (0.542, 0.118), color=COLORS["accent"])
     ax.text(0.500, 0.132, "Replay API", ha="center", va="bottom", fontsize=8.8, color=COLORS["accent"])
 
@@ -246,7 +246,7 @@ def generate() -> None:
     )
 
     # Legend and scientific guardrail.
-    rounded_box(ax, 0.055, 0.018, 0.155, 0.025, "Implemented (Tasks 01–10)", facecolor="#FFFFFF", fontsize=8.5, weight="bold")
+    rounded_box(ax, 0.055, 0.018, 0.155, 0.025, "Implemented system", facecolor="#FFFFFF", fontsize=8.5, weight="bold")
     ax.text(
         0.238,
         0.032,
