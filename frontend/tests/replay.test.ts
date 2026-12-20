@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, onMounted } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createReplayApi, type Horizon, type ReplayApi } from '../src/api'
+import { createReplayApi, type Horizon, type Observation, type ReplayApi } from '../src/api'
 import { useReplay } from '../src/useReplay'
 import { useNetworkForecast } from '../src/useNetworkForecast'
 import App from '../src/App.vue'
@@ -65,6 +65,7 @@ function fixture() {
       { model: 'dcrnn', model_label: 'DCGRU-64', horizon_minutes: 15,
         mask_policy: 'all_finite_targets_including_zeros', mae_mph: 10, rmse_mph: 20, eligible_count: 12, excluded_count: 0 },
     ] }),
+    graph: vi.fn<ReplayApi['graph']>().mockResolvedValue({sensor_ids:['773869','007'], adjacency_sha256:'fixture', edge_count:3, non_self_edge_count:1, self_loop_count:2, density_including_self:0.75, density_excluding_self:0.5, zero_non_self_in_degree:1, zero_non_self_out_degree:1, edges:[{source:'773869',target:'773869',weight:1},{source:'007',target:'007',weight:1},{source:'773869',target:'007',weight:0.5}]}),
   }
   return mocks
 }
@@ -137,6 +138,52 @@ describe('historical replay', () => {
     expect(replay.history.value[0].sensor_id).toBe('007')
   })
 
+  it('retrieves the exact preceding network observation after direct seeks and reuses cached snapshots', async () => {
+    const { replay, api } = await setup()
+    await replay.setStep(4)
+    const time = tick(start, 15)
+    expect(replay.previousNetworkRows.value).toEqual([])
+    const prior = [{ timestamp: time, sensor_id: '773869', speed_mph: 64 },
+      { timestamp: time, sensor_id: '007', speed_mph: 58.33 }]
+    api.networkObservations.mockResolvedValueOnce(prior)
+    const before = replay.networkRows.value
+    await replay.loadPreviousNetwork()
+    expect(api.networkObservations.mock.lastCall?.[1]).toBe(time)
+    expect(replay.previousNetworkRows.value).toEqual(prior)
+    expect(replay.cursor.value).toBe(tick(start, 20))
+    expect(replay.networkRows.value).toBe(before)
+    const calls = api.networkObservations.mock.calls.length
+    await replay.loadPreviousNetwork()
+    expect(api.networkObservations).toHaveBeenCalledTimes(calls)
+  })
+
+  it('ignores a superseded preceding-frame response after a newer direct seek', async () => {
+    const { replay, api } = await setup()
+    let finish!: (rows: Observation[]) => void
+    api.networkObservations.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const pending = replay.loadPreviousNetwork()
+    const staleSignal = api.networkObservations.mock.lastCall![0]
+    await replay.setStep(5)
+    await replay.loadPreviousNetwork()
+    expect(staleSignal.aborted).toBe(true)
+    finish([{ timestamp: tick(start, -5), sensor_id: '773869', speed_mph: 1 },
+      { timestamp: tick(start, -5), sensor_id: '007', speed_mph: 1 }])
+    await pending
+    expect(replay.previousNetworkRows.value.every(row => row.timestamp === tick(start, 20))).toBe(true)
+    expect(replay.networkTimestamp.value).toBe(tick(start, 25))
+  })
+
+  it('does not request an observation before the supported dataset boundary', async () => {
+    const api = fixture()
+    const metadata = await api.metadata(new AbortController().signal)
+    api.metadata.mockResolvedValue({ ...metadata, observations: { ...metadata.observations, start } })
+    const { replay } = await setup(api)
+    const calls = api.networkObservations.mock.calls.length
+    await replay.loadPreviousNetwork()
+    expect(replay.previousNetworkRows.value).toEqual([])
+    expect(api.networkObservations).toHaveBeenCalledTimes(calls)
+  })
+
   it('waits for observations before advancing playback again', async () => {
     const { replay, api } = await setup()
     vi.useFakeTimers()
@@ -152,6 +199,34 @@ describe('historical replay', () => {
     finish()
     await vi.advanceTimersByTimeAsync(1000)
     expect(replay.step.value).toBe(2)
+  })
+
+  it('allows both scopes to forecast from the committed frame during automatic playback', async () => {
+    const { replay, api, network } = await setup()
+    vi.useFakeTimers()
+    let finish!: () => void
+    api.observations.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 45 }])
+    }))
+    replay.togglePlayback()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(replay.seeking.value).toBe(true)
+    expect(replay.cursor.value).toBe(start)
+    expect(replay.canRequestForecast.value).toBe(true)
+    await replay.requestForecast()
+    await network.requestPin()
+    expect(api.forecast.mock.calls.every(call => call[1] === start)).toBe(true)
+    expect(api.networkForecast.mock.lastCall?.[1]).toBe(start)
+    expect(replay.active.value?.origin).toBe(start)
+    expect(network.visiblePin.value?.origin_timestamp).toBe(start)
+    replay.togglePlayback()
+    expect(replay.canRequestForecast.value).toBe(false)
+    finish()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(replay.cursor.value).toBe(lastOrigin)
+    expect(replay.canRequestForecast.value).toBe(true)
+    await replay.setStep(replay.lastStep.value)
+    expect(replay.canRequestForecast.value).toBe(false)
   })
 
   it.each<Horizon>([15, 30, 60])('gates all case fields and rewinds at +%i minutes', async horizon => {
@@ -565,6 +640,7 @@ function mockBrowserApi(api: ReturnType<typeof fixture>) {
       '/api/health': () => api.health(signal),
       '/api/metadata': () => api.metadata(signal),
       '/api/metrics': () => api.metrics(signal),
+      '/api/graph': () => api.graph(signal),
       '/api/observations': () => params.has('sensor_id')
         ? api.observations(signal, params.get('timestamp')!, params.get('sensor_id')!)
         : api.networkObservations(signal, params.get('timestamp')!),
@@ -730,4 +806,99 @@ it('requests a network pin through the shared scope controls and reveals evaluat
   await flushPromises()
   expect(wrapper.find('[data-testid="network-evaluation"]').exists()).toBe(false)
   expect(wrapper.get('[data-testid="map-selection"]').attributes('data-mode')).toBe('observed')
+})
+
+it('preserves the replay and independent forecast pins across the four sections and fetches graph once', async () => {
+  const api = fixture()
+  mockBrowserApi(api)
+  wrapper = mount(App)
+  await flushPromises()
+  const button = (label: string) => wrapper!.findAll('button').find(item => item.text() === label)!
+  await button('Request forecast').trigger('click')
+  await flushPromises()
+  await button('Entire network').trigger('click')
+  await button('Request network forecast').trigger('click')
+  await flushPromises()
+  const control = wrapper.get('[aria-label="Control Center"]')
+  const comparison = control.get('[aria-labelledby="case-title"]')
+  expect(comparison.isVisible()).toBe(true)
+  expect(comparison.get('tbody').findAll('tr')).toHaveLength(5)
+  expect(comparison.get('thead').text()).not.toContain('Actual (mph)')
+  await button('View selected-sensor comparison').trigger('click')
+  expect(control.isVisible()).toBe(true)
+  await button('Model Arena').trigger('click')
+  const arena = wrapper.get('[aria-label="Model Arena"]')
+  expect(arena.isVisible()).toBe(true)
+  expect(arena.find('[aria-labelledby="case-title"]').exists()).toBe(false)
+  expect(arena.get('#metrics-title').text()).toBe('Locked-test performance')
+  await button('Graph Intelligence').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[aria-label="Graph Intelligence"]').text()).toContain('Incoming 0 · Outgoing 1')
+  await button('007').trigger('click')
+  await flushPromises()
+  await button('Research & Evaluation').trigger('click')
+  expect(wrapper.get('[aria-label="Research and Evaluation"]').isVisible()).toBe(true)
+  await button('Graph Intelligence').trigger('click')
+  await flushPromises()
+  expect(api.graph).toHaveBeenCalledTimes(1)
+  await button('Control Center').trigger('click')
+  expect(wrapper.get('[data-testid="cursor"]').text()).toBe(start.replace('T',' '))
+  expect(wrapper.get('[data-testid="network-pin"]').text()).toContain('DCGRU-64')
+  expect(wrapper.get('[aria-label="Control Center"]').text()).toContain('Sensor 773869 · DCGRU-64')
+  expect(wrapper.get('[data-testid="map-selection"]').attributes('data-selected')).toBe('007')
+  await wrapper.get<HTMLInputElement>('#timeline').setValue(12)
+  await flushPromises()
+  expect(comparison.get('thead').text()).toContain('Actual (mph)')
+  await wrapper.get<HTMLInputElement>('#timeline').setValue(11)
+  await flushPromises()
+  expect(comparison.get('thead').text()).not.toContain('Actual (mph)')
+})
+
+it('shows Graph Intelligence speed changes from an uncached preceding observation on first navigation', async () => {
+  const api = fixture()
+  mockBrowserApi(api)
+  wrapper = mount(App)
+  await flushPromises()
+  api.networkObservations.mockResolvedValueOnce([
+    {timestamp: tick(start,-5),sensor_id:'773869',speed_mph:0},
+    {timestamp: tick(start,-5),sensor_id:'007',speed_mph:60},
+  ])
+  await wrapper.findAll('button').find(button => button.text() === 'Graph Intelligence')!.trigger('click')
+  await flushPromises()
+  const graph = wrapper.get('[aria-label="Graph Intelligence"]')
+  expect(api.networkObservations.mock.lastCall?.[1]).toBe(tick(start,-5))
+  expect(graph.get('tbody tr').text()).toContain('-4.00')
+  expect(graph.get('tbody tr td:last-child').classes()).toContain('text-[#f08383]')
+  expect(graph.get('tbody tr td[title]').attributes('title')).toContain('configured graph relationship')
+  expect(graph.get('.neighbor-table').attributes('tabindex')).toBe('0')
+})
+
+it('keeps the forecast button visually steady and blocks forecast requests during manual seeks', async () => {
+  const api = fixture()
+  mockBrowserApi(api)
+  wrapper = mount(App)
+  await flushPromises()
+  let finish!: () => void
+  api.observations.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve([{ timestamp: lastOrigin, sensor_id: '773869', speed_mph: 45 }])
+  }))
+  const button = (label: string) => wrapper!.findAll('button').find(item => item.text() === label)!
+  await wrapper.get<HTMLInputElement>('#timeline').setValue(1)
+  expect(button('Request forecast').element.disabled).toBe(true)
+  expect(button('Request forecast').classes()).toContain('forecast-frame-pending')
+  await button('Request forecast').trigger('click')
+  await button('Entire network').trigger('click')
+  expect(button('Request network forecast').element.disabled).toBe(true)
+  expect(button('Request network forecast').classes()).toContain('forecast-frame-pending')
+  await button('Request network forecast').trigger('click')
+  expect(api.forecast).not.toHaveBeenCalled()
+  expect(api.networkForecast).not.toHaveBeenCalled()
+  finish()
+  await flushPromises()
+  expect(button('Request network forecast').element.disabled).toBe(false)
+  expect(button('Request network forecast').classes()).not.toContain('forecast-frame-pending')
+  await wrapper.get<HTMLInputElement>('#timeline').setValue(13)
+  await flushPromises()
+  expect(button('Request network forecast').element.disabled).toBe(true)
+  expect(button('Request network forecast').classes()).not.toContain('forecast-frame-pending')
 })

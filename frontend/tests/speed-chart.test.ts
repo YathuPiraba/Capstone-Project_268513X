@@ -10,13 +10,17 @@ vi.mock('echarts/core', () => ({
 }))
 
 let wrapper: VueWrapper | undefined
+let notifyResize: (() => void) | undefined
 const observation = (speed_mph: number | null): Observation => ({
   sensor_id: '773869', timestamp: '2012-06-04T04:40:00', speed_mph,
 })
 
 beforeEach(() => {
   setOption.mockClear()
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(270)
   vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { notifyResize = callback }
     observe() {}
     disconnect() {}
   })
@@ -24,6 +28,7 @@ beforeEach(() => {
 
 afterEach(() => {
   wrapper?.unmount()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -48,4 +53,13 @@ it('extends the axis outward for displayed observations, predictions and actuals
   await wrapper.setProps({ marker: { ...marker, actual } })
   expect(setOption.mock.lastCall![0].yAxis).toMatchObject({ min: -20, max: 100 })
   expect(setOption.mock.lastCall![0].series[2].data[0][1]).toBe(actual)
+})
+
+it('waits for a nonzero visible chart container before initialization', () => {
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(0)
+  wrapper = mount(SpeedChart, { props: { history: [observation(42)] } })
+  expect(setOption).not.toHaveBeenCalled()
+  width.mockReturnValue(400)
+  notifyResize?.()
+  expect(setOption).toHaveBeenCalledTimes(1)
 })

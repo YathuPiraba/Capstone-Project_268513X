@@ -70,7 +70,7 @@ export function useNetworkForecast(api: ReplayApi, replay: ReturnType<typeof use
   }
 
   function requestPin() {
-    if (!replay.meta.value || replay.seeking.value || !replay.withinOrigins.value) return
+    if (!replay.meta.value || !replay.canRequestForecast.value) return
     const { sensor_ids: ids } = replay.meta.value
     const origin = replay.cursor.value
     const model = replay.model.value

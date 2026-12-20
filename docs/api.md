@@ -21,7 +21,7 @@ the final forecast target 60 minutes after the last forecast origin.
    [published comparison results](../results/task08_comparison/overall_metrics.json).
    Restore missing originals from preserved experiment backups. The service requires those exact archives. An examiner-accessible distribution method remains to be verified. The untracked archives total 45,496,421 bytes (43.39 MiB); together with the CSV, a clean checkout requires 117,964,083 additional bytes (112.50 MiB), excluding software dependencies.
 
-Runtime loading requires the verified speed CSV, the four prediction archives, the four model metric manifests and the comparison metrics manifest. Model checkpoints, graph pickle and sensor ID reference are needed for experiment reproduction; the replay service reads the frozen predictions and therefore does not load trained weights or graph supports.
+Runtime loading requires the verified speed CSV, the four prediction archives, the four model metric manifests and the comparison metrics manifest. The replay service serves frozen predictions without loading trained model weights. Graph Intelligence additionally reads the verified METR-LA adjacency pickle for inspection, checking its approved SHA-256 before loading it. The graph view is unavailable if that file is absent.
 
 ## Planned release assets and restoration
 
@@ -82,6 +82,14 @@ timestamps and sensor IDs return HTTP 404. Invalid query values return HTTP
 422. Both use a JSON `detail` string.
 
 ## Forecast replay and evaluation
+
+`GET /api/graph` returns the canonical sensor IDs, adjacency checksum, directed
+weighted nonzero edges, counts and densities including/excluding self-loops, and
+counts of sensors with zero non-self incoming or outgoing degree. Each edge's
+`source` is the row sensor and `target` the column sensor in the original
+adjacency. The endpoint uses the existing verified file and does not alter or
+reconstruct connections from the map. HTTP 503 indicates that the graph asset
+needs restoration. The endpoint is independent from forecast inference.
 
 Timestamps are timezone-naive dataset times. Forecasts return both origin and
 target timestamps and the saved prediction and actual in mph.

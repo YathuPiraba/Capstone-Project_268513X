@@ -83,10 +83,14 @@ function draw() {
 
 onMounted(() => {
   if (!element.value) return
-  chart = init(element.value)
-  observer = new ResizeObserver(() => chart?.resize())
+  const resize = () => {
+    if (!element.value?.clientWidth || !element.value.clientHeight) return
+    if (chart) chart.resize()
+    else { chart = init(element.value); draw() }
+  }
+  observer = new ResizeObserver(resize)
   observer.observe(element.value)
-  draw()
+  resize()
 })
 watch(() => [props.history, props.marker], draw)
 onBeforeUnmount(() => {
@@ -96,6 +100,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="element" class="mt-2 min-h-[270px] w-full min-w-0 grow" role="img"
-    aria-label="Speed chart showing observed history and available forecast and target markers in miles per hour"></div>
+  <div class="relative mt-2 min-h-[270px] w-full min-w-0 grow">
+    <div ref="element" class="absolute inset-0" role="img"
+      aria-label="Speed chart showing observed history and available forecast and target markers in miles per hour"></div>
+  </div>
 </template>

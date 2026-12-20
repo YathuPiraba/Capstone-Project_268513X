@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import {
-  Activity, ArrowDownRight, ChartNoAxesCombined, ChevronLeft, ChevronRight, Clock3,
+  Activity, BookOpen, ChartNoAxesCombined, ChevronLeft, ChevronRight, Clock3, Network,
   GitCompareArrows, MapPin, Pause, Play, Search, Target, Zap,
 } from 'lucide-vue-next'
-import { useReplay } from './useReplay'
-import { createReplayApi } from './api'
+import { useReplay, useRequest } from './useReplay'
+import { createReplayApi, type SensorGraph } from './api'
 import { useNetworkForecast } from './useNetworkForecast'
 import { mapModes } from './networkForecast'
 import { mapCategory } from './spatial'
 import NetworkForecastPanel from './NetworkForecastPanel.vue'
+import ModelArena from './ModelArena.vue'
+import GraphIntelligence from './GraphIntelligence.vue'
+import ResearchEvaluation from './ResearchEvaluation.vue'
+import { validateGraph } from './analytics'
 
 const SpeedChart = defineAsyncComponent(() => import('./SpeedChart.vue'))
 const GeographicMap = defineAsyncComponent(() => import('./GeographicMap.vue'))
@@ -18,11 +22,45 @@ const replay = useReplay(api)
 
 const {
   startup, historyRequest, forecastRequest, metricsRequest, connect, loadHistory, loadMetrics,
-  geographyRequest, networkRequest, geography, networkRows, networkTimestamp, loadGeography, loadNetwork,
-  meta, sensor, model, horizon, step, requestedStep, cursor, requestedCursor, seeking, lastStep, finalOriginStep, withinOrigins,
+  geographyRequest, networkRequest, previousNetworkRequest, geography, networkRows, networkTimestamp, loadGeography, loadNetwork, loadPreviousNetwork,
+  meta, sensor, model, horizon, step, requestedStep, cursor, requestedCursor, seeking, lastStep, finalOriginStep, withinOrigins, canRequestForecast,
   playbackSpeed, playing, setStep, togglePlayback, history, requestForecast, cases, active,
-  metricRows, metricHorizon, policy, chartMarker: marker,
+  metrics, metricRows, metricHorizon, policy, chartMarker: marker, previousNetworkRows,
 } = replay
+
+const sections = [
+  { key: 'control', label: 'Control Center', title: 'Geographic Control Center', subtitle: 'Los Angeles · Historical traffic replay and sensor-level forecasts', icon: MapPin },
+  { key: 'arena', label: 'Model Arena', title: 'Model Arena', subtitle: 'Five forecasting approaches · comparable held-out evaluation', icon: GitCompareArrows },
+  { key: 'graph', label: 'Graph Intelligence', title: 'Graph Intelligence', subtitle: 'METR-LA weighted adjacency · directed sensor relationships', icon: Network },
+  { key: 'research', label: 'Research & Evaluation', title: 'Research & Evaluation', subtitle: 'Methodology, findings, limitations and reproducibility', icon: BookOpen },
+] as const
+type Section = typeof sections[number]['key']
+const section = ref<Section>('control')
+const pageInfo = computed(() => sections.find(item => item.key === section.value)!)
+const graphVisited = ref(false)
+const graph = shallowRef<SensorGraph>()
+const graphRequest = useRequest()
+const { loading: graphLoading, error: graphError } = graphRequest
+function loadGraph() {
+  if (!meta.value || graph.value || graphLoading.value) return
+  const ids = meta.value.sensor_ids
+  return graphRequest.run(async signal => validateGraph(await api.graph(signal), ids), data => { graph.value = data })
+}
+async function navigate(target: Section) {
+  section.value = target
+  if (target === 'graph') { graphVisited.value = true; void loadGraph() }
+  await nextTick()
+  document.querySelector('header')?.scrollIntoView?.({ block: 'start' })
+}
+function viewComparison() {
+  document.getElementById('case-title')?.scrollIntoView?.({ block: 'start' })
+}
+watch(meta, () => { if (section.value === 'graph') void loadGraph() })
+const { loading: previousNetworkLoading, error: previousNetworkError } = previousNetworkRequest
+watch([section, networkTimestamp], () => {
+  if (section.value === 'graph') void loadPreviousNetwork()
+  else previousNetworkRequest.cancel()
+})
 
 const { request: networkPinRequest, targetRequest, requestPin, clearPin, loadTarget,
   mode, modeAvailable, visiblePin, reachedPin, targetRows, evaluation, evaluationPolicy,
@@ -61,6 +99,8 @@ const mapReading = computed(() => mode.value === 'observed' ? currentSpeed.value
 const readingCategory = computed(() => mapCategory(mode.value, mapReading.value, selectedMapRow.value?.excluded))
 const readingTime = computed(() => mode.value === 'observed' ? selectedReadingTime.value : displayedTime.value)
 const forecastLoading = computed(() => forecastScope.value === 'sensor' ? forecasting.value : networkForecasting.value)
+const forecastWaitingForFrame = computed(() => seeking.value && networkLoading.value && !playing.value &&
+  withinOrigins.value && !forecastLoading.value && (forecastScope.value === 'network' || !!sensor.value))
 function requestSelectedScope() {
   return forecastScope.value === 'sensor' ? requestForecast() : requestPin()
 }
@@ -98,12 +138,15 @@ onMounted(connect)
         <span class="status-dot"></span>{{ connectionStatus }}
       </div>
     </div>
+    <nav class="shell section-nav" aria-label="Dashboard sections">
+      <button v-for="item in sections" :key="item.key" type="button" :aria-current="section === item.key ? 'page' : undefined" @click="navigate(item.key)"><component :is="item.icon" :size="17" />{{ item.label }}</button>
+    </nav>
   </header>
 
   <main class="shell py-5 md:py-6">
     <div class="mb-4 flex flex-wrap items-end justify-between gap-4">
-      <div><h1 class="text-2xl font-semibold tracking-tight md:text-3xl">Geographic Control Center</h1>
-        <p class="mt-1 text-sm text-muted">Los Angeles · Historical traffic replay and sensor-level forecasts</p></div>
+      <div><h1 class="text-2xl font-semibold tracking-tight md:text-3xl">{{ pageInfo.title }}</h1>
+        <p class="mt-1 text-sm text-muted">{{ pageInfo.subtitle }}</p></div>
       <span v-if="meta" class="text-xs text-muted">{{ day(meta.forecast_origins.start) }} to {{ day(meta.observations.end) }}</span>
     </div>
 
@@ -114,6 +157,7 @@ onMounted(connect)
     <p v-else-if="!meta" class="card text-muted">Loading replay metadata…</p>
 
     <template v-if="meta">
+      <div v-show="section === 'control'" aria-label="Control Center">
       <div class="network-summary mb-4" aria-label="Current network summary">
         <div><span>METR-LA sensors</span><strong>{{ meta.sensor_ids.length }}</strong></div>
         <div><span>Observed mean (incl. zeros)</span><strong data-testid="network-mean">{{ networkRows.length && summary.mean !== null ? summary.mean.toFixed(1) : '—' }} <small>mph</small></strong></div>
@@ -252,13 +296,14 @@ onMounted(connect)
             <label><span>Forecast horizon</span><select v-model.number="horizon">
               <option v-for="value in meta.horizon_minutes" :key="value" :value="value">+{{ value }} minutes</option>
             </select></label>
-            <button class="action justify-center" type="button" :disabled="forecastLoading || seeking || !withinOrigins || (forecastScope === 'sensor' && !sensor)"
-              :aria-describedby="!withinOrigins ? 'forecast-unavailable' : undefined" @click="requestSelectedScope">
+            <button class="action justify-center" type="button" :class="{ 'forecast-frame-pending': forecastWaitingForFrame }"
+              :disabled="forecastLoading || !canRequestForecast || (forecastScope === 'sensor' && !sensor)"
+              :aria-describedby="!withinOrigins ? 'forecast-unavailable' : forecastWaitingForFrame ? 'seek-status' : undefined" @click="requestSelectedScope">
               <Zap :size="15" />{{ forecastLoading ? 'Loading forecasts…' : forecastScope === 'network' ? 'Request network forecast' : 'Request forecast' }}
             </button>
             <button v-if="networkForecasting" type="button" @click="clearPin">Cancel network forecast</button>
             <p v-if="networkForecastError" class="notice" role="alert">Network forecast request failed. {{ networkForecastError }}
-              <button v-if="withinOrigins && !seeking" @click="requestPin">Retry network forecast</button></p>
+              <button v-if="canRequestForecast" @click="requestPin">Retry network forecast</button></p>
             <p v-if="!withinOrigins" id="forecast-unavailable" class="muted">
               The saved forecasts for all three horizons end at origin
               <strong class="text-ink">{{ displayTime(meta.forecast_origins.end) }}</strong>.
@@ -266,7 +311,7 @@ onMounted(connect)
               Use “Jump to final forecast origin” to request another forecast.
             </p>
             <p v-if="forecastError" class="notice" role="alert">Forecast request failed. {{ forecastError }}
-              <button v-if="withinOrigins" @click="requestForecast">Retry forecast</button></p>
+              <button v-if="canRequestForecast" @click="requestForecast">Retry forecast</button></p>
           </div>
           <div class="mt-4 border-t border-line pt-4">
             <h3 class="text-sm font-semibold">Pinned sensor forecast</h3>
@@ -285,17 +330,18 @@ onMounted(connect)
                 </template>
               </dl>
               <p v-if="!active.arrived" class="muted mt-3">Actual speed appears when replay reaches the target.</p>
+              <button type="button" class="mt-3" @click="viewComparison">View selected-sensor comparison</button>
             </template>
           </div>
         </section>
         </aside>
       </div>
-
         <section class="card mb-5 min-w-0" aria-labelledby="case-title">
           <h2 id="case-title"><GitCompareArrows /> Selected-sensor forecast comparison</h2>
           <p v-if="!active" class="muted mt-2">Request a forecast to compare models for the same sensor, origin and horizon.</p>
           <template v-else>
-            <p class="muted mt-1">Sensor {{ active.sensor }} · {{ displayTime(active.origin) }} · +{{ active.horizon }} min</p>
+            <p class="muted mt-1">Sensor {{ active.sensor }} · {{ displayTime(active.origin) }} · +{{ active.horizon }} min · Target {{ displayTime(active.target) }}</p>
+            <p class="text-xs text-muted mt-2">Replay {{ displayTime(cursor) }} · {{ active.arrived ? 'Target observation available' : 'Target observation hidden until the target time' }}</p>
             <div class="mt-3 overflow-x-auto"><table>
               <thead><tr><th scope="col">Model</th><th scope="col">Prediction (mph)</th>
                 <template v-if="active.arrived"><th scope="col">Actual (mph)</th><th scope="col">Absolute error (mph)</th></template>
@@ -308,34 +354,14 @@ onMounted(connect)
             </table></div>
           </template>
         </section>
-
-        <section class="card min-w-0" aria-labelledby="metrics-title">
-          <h2 id="metrics-title"><ArrowDownRight /> Locked-test performance</h2>
-          <p class="muted mt-1">Held-out test metrics across all eligible observations.</p>
-          <div class="mt-3 grid gap-3 sm:grid-cols-[auto_1fr]">
-            <label><span>Metric horizon</span><select v-model.number="metricHorizon">
-              <option v-for="value in meta.horizon_minutes" :key="value" :value="value">+{{ value }} min</option>
-            </select></label>
-            <label><span>Evaluation policy</span><select v-model="policy">
-              <option value="finite_nonzero_targets">Primary · finite, nonzero</option>
-              <option value="all_finite_targets_including_zeros">Sensitivity · finite, including zeros</option>
-            </select></label>
-          </div>
-          <p class="muted mt-2">Recorded zeros have uncertain meaning. The primary policy excludes zero targets; the sensitivity policy includes all finite targets, including zeros.</p>
-          <p v-if="metricsError" class="notice mt-3" role="alert">Could not load metrics. {{ metricsError }}
-            <button @click="loadMetrics">Retry metrics</button></p>
-          <p v-else-if="metricsLoading" class="muted mt-3" role="status">Loading published metrics…</p>
-          <p v-else-if="!metricRows.length" class="muted mt-3">No metrics for this selection.</p>
-          <div v-else class="mt-3 overflow-x-auto"><table>
-            <thead><tr><th scope="col">Model</th><th scope="col">MAE (mph)</th><th scope="col">RMSE (mph)</th></tr></thead>
-            <tbody><tr v-for="row in metricRows" :key="row.model">
-              <th scope="row">{{ row.model_label }}</th>
-              <td>{{ row.mae_mph?.toFixed(3) ?? 'Unavailable' }}</td>
-              <td>{{ row.rmse_mph?.toFixed(3) ?? 'Unavailable' }}</td>
-            </tr></tbody>
-          </table></div>
-          <p v-if="metricRows[0]" class="muted mt-3">{{ metricRows[0].eligible_count.toLocaleString() }} eligible targets per model</p>
-        </section>
+      </div>
+      <div v-show="section === 'arena'" aria-label="Model Arena">
+        <ModelArena :metrics="metrics" :rows="metricRows" :loading="metricsLoading" :error="metricsError" v-model:horizon="metricHorizon" v-model:policy="policy" @retry="loadMetrics" />
+      </div>
+      <div v-if="graphVisited" v-show="section === 'graph'" aria-label="Graph Intelligence">
+        <GraphIntelligence :graph="graph" :geography="geography" :rows="networkRows" :previous-rows="previousNetworkRows" :previous-loading="previousNetworkLoading" :previous-error="previousNetworkError" :history="history" :timestamp="networkTimestamp" :sensor="sensor" :loading="graphLoading" :error="graphError" @select="selectMapSensor" @retry="loadGraph" @retry-previous="loadPreviousNetwork" />
+      </div>
+      <div v-show="section === 'research'" aria-label="Research and Evaluation"><ResearchEvaluation :metrics="metrics" /></div>
     </template>
   </main>
 </template>

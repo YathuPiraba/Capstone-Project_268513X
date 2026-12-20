@@ -49,6 +49,7 @@
   .clock { @apply rounded-lg bg-[#172740] px-3 py-2 font-mono text-sm text-cyan; }
   .timeline { @apply block w-full cursor-pointer accent-teal; }
   .action { @apply border-teal bg-teal font-semibold text-[#082826] enabled:hover:bg-[#99f6e4]; }
+  .action.forecast-frame-pending:disabled { opacity: 1; }
   .search { @apply flex items-center gap-2 rounded-lg border border-line bg-[#152238] pl-3; }
   .search svg { @apply shrink-0; }
   .search input { @apply min-w-0 w-full border-0 bg-transparent; }
@@ -104,5 +105,44 @@
   .provenance { @apply text-xs leading-relaxed text-muted; }
   .provenance summary { @apply cursor-pointer font-medium text-ink; }
   .provenance p { @apply mt-2; }
+  .section-nav { @apply flex flex-wrap gap-2 pb-3; }
+  .section-nav button { @apply border-transparent bg-transparent px-3 py-2 text-muted; }
+  .section-nav button[aria-current="page"] { @apply border-teal bg-[#163d45] text-teal; }
+  .arena-controls { @apply grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]; }
+  .arena-comparison { @apply grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]; }
+  .bar-row { @apply grid grid-cols-[minmax(95px,1fr)_minmax(0,1.7fr)_auto] items-center gap-2 text-sm; }
+  .bar-row strong, .horizon-row strong { @apply text-xs font-medium tabular-nums; }
+  .bar-track { @apply h-3 min-w-0 overflow-hidden rounded-sm bg-[#23334b]; }
+  .bar-track i { @apply block h-full rounded-sm; }
+  .winner { @apply block text-[10px] font-medium text-teal; }
+  .multi-horizon { @apply grid gap-5 md:grid-cols-3; }
+  .multi-horizon > div { @apply rounded-xl border border-line p-3; }
+  .horizon-row { @apply mb-3 grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 text-xs; }
+  .horizon-row .bar-track { @apply col-span-2 h-2; }
+  .graph-workspace { @apply grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]; }
+  .graph-workspace .map-frame { @apply min-h-[420px]; }
+  .graph-line { @apply inline-block h-1 w-5 rounded; }
+  .graph-line.incoming { @apply bg-amber; }
+  .graph-line.outgoing { @apply bg-teal; }
+  .neighbor-link { @apply border-0 bg-transparent p-0 font-semibold text-cyan underline; }
+  .neighbor-table { @apply max-h-[300px] overflow-auto; }
+  .neighbor-table thead th { @apply sticky top-0 z-10 bg-[#101b2d]; }
+  .research-grid { @apply grid gap-4 lg:grid-cols-2; }
+  .research-grid .network-summary { @apply grid-cols-2; }
+  .research-list { @apply list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted; }
+  .research-list a { @apply text-cyan underline; }
+  .research-list code { @apply break-words text-xs text-ink; }
+  .split-strip { @apply flex flex-wrap gap-1 text-xs; }
+  .split-strip span { @apply min-w-fit rounded px-2 py-2 font-medium; }
+  .split-strip span:nth-child(1) { @apply bg-[#163d45] text-teal; }
+  .split-strip span:nth-child(2) { @apply bg-[#263853] text-cyan; }
+  .split-strip span:nth-child(3) { @apply bg-[#493b27] text-amber; }
+  .method-flow { @apply flex flex-wrap items-center gap-3 text-sm font-medium; }
+  .method-flow div { @apply flex-1 rounded-lg border border-line p-3 text-center; }
+  .method-flow small { @apply text-xs font-normal text-muted; }
+  .finding-grid { @apply grid gap-2 sm:grid-cols-2; }
+  .finding-grid > div { @apply rounded-lg border border-line p-3; }
+  .finding-grid span { @apply block text-xs text-muted; }
+  .finding-grid strong { @apply mt-1 block text-sm font-semibold; }
 }
 

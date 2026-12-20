@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from backend.replay import load_replay, speed, timestamp_text
+from backend.graph import load_graph
 from backend.spatial import load_spatial
 from src.evaluation.comparison import MODEL_LABELS
 
@@ -142,6 +143,7 @@ def create_app(
     async def lifespan(application: FastAPI):
         application.state.replay, published = load_replay(root, csv_path)
         application.state.spatial = load_spatial(root, application.state.replay.sensors)
+        application.state.graph = load_graph(root, application.state.replay.sensors)
         application.state.metrics = Metrics(metrics=tuple(
             Metric.model_validate({
                 **row, "mae_mph": speed(row["mae_mph"]) if row["mae_mph"] is not None else None,
@@ -208,6 +210,13 @@ def create_app(
         if spatial is None:
             raise HTTPException(503, "Restore the local geographic assets to enable spatial endpoints")
         return spatial.roads
+
+    @application.get("/api/graph", responses=spatial_errors)
+    def graph(request: Request) -> dict:
+        """Verified directed edges, including the source self-loops."""
+        if request.app.state.graph is None:
+            raise HTTPException(503, "Restore the verified METR-LA adjacency to enable graph inspection")
+        return request.app.state.graph
 
     @application.get("/api/observations", responses=errors)
     def observations(

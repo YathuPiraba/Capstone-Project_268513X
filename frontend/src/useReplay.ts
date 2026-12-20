@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { createReplayApi, type Forecast, type Horizon, type Metadata, type Metric,
   type Model, type Observation, type Policy, type ReplayApi } from './api'
 import { type GeographicData, validateGeography, validateSnapshot } from './spatial'
@@ -50,6 +50,7 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
   const metricsRequest = useRequest()
   const geographyRequest = useRequest()
   const networkRequest = useRequest()
+  const previousNetworkRequest = useRequest()
   const meta = ref<Metadata>()
   const sensor = ref('')
   const model = ref<Model>('dcrnn')
@@ -61,7 +62,7 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
   const history = ref<Observation[]>([])
   const geography = shallowRef<GeographicData>()
   const network = shallowRef<{ timestamp: string; rows: Observation[] }>()
-  const recentSnapshots = new Map<string, Observation[]>()
+  const recentSnapshots = shallowReactive(new Map<string, Observation[]>())
   const pinned = ref<{ selectedModel: Model; forecasts: Forecast[] }>()
   const metrics = ref<Metric[]>([])
   const metricHorizon = ref<Horizon>(60)
@@ -77,6 +78,8 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
   const finalOriginStep = computed(() => meta.value
     ? (clock(meta.value.forecast_origins.end) - clock(meta.value.forecast_origins.start)) / interval.value : 0)
   const withinOrigins = computed(() => !!meta.value && cursor.value <= meta.value.forecast_origins.end)
+  // During automatic playback the displayed, committed frame is a valid forecast origin.
+  const canRequestForecast = computed(() => withinOrigins.value && (!seeking.value || playing.value))
   const models = computed(() => Object.entries(meta.value?.models ?? {}) as [Model, string][])
   const metricRows = computed(() => metrics.value.filter(row =>
     row.horizon_minutes === metricHorizon.value && row.mask_policy === policy.value))
@@ -85,6 +88,12 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
     ? network.value : undefined)
   const networkRows = computed(() => visibleNetwork.value?.rows ?? [])
   const networkTimestamp = computed(() => visibleNetwork.value?.timestamp ?? '')
+  const previousNetworkTime = computed(() => {
+    if (!networkTimestamp.value || !meta.value) return ''
+    const time = timestamp(clock(networkTimestamp.value) - interval.value)
+    return time >= meta.value.observations.start ? time : ''
+  })
+  const previousNetworkRows = computed(() => recentSnapshots.get(previousNetworkTime.value) ?? [])
 
   function loadGeography() {
     if (!meta.value || geography.value || geographyRequest.loading.value) return
@@ -99,13 +108,28 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
     return recentSnapshots.get(time) ?? validateSnapshot(await api.networkObservations(signal, time), ids, time)
   }
 
-  function rememberNetwork(time: string, rows: Observation[]) {
+  function cacheNetwork(time: string, rows: Observation[]) {
     recentSnapshots.set(time, rows)
     if (recentSnapshots.size > 24) {
       const oldest = recentSnapshots.keys().next().value
       if (oldest !== undefined) recentSnapshots.delete(oldest)
     }
+  }
+
+  function rememberNetwork(time: string, rows: Observation[]) {
+    cacheNetwork(time, rows)
     network.value = { timestamp: time, rows }
+  }
+
+  function loadPreviousNetwork() {
+    const time = previousNetworkTime.value
+    if (!meta.value || !time || recentSnapshots.has(time)) {
+      previousNetworkRequest.cancel()
+      previousNetworkRequest.error.value = ''
+      return
+    }
+    const ids = meta.value.sensor_ids
+    return previousNetworkRequest.run(signal => fetchNetwork(signal, time, ids), rows => cacheNetwork(time, rows))
   }
 
   function loadNetwork(): Promise<void> | undefined {
@@ -222,7 +246,7 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
   onScopeDispose(pause)
 
   async function requestForecast() {
-    if (seeking.value || !withinOrigins.value || !sensor.value) return
+    if (!canRequestForecast.value || !sensor.value) return
     const origin = cursor.value
     const selectedSensor = sensor.value
     const selectedModel = model.value
@@ -260,10 +284,10 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
 
   return {
     startup, historyRequest, forecastRequest, metricsRequest, connect, loadHistory, loadMetrics,
-    geographyRequest, networkRequest, geography, networkRows, networkTimestamp, loadGeography, loadNetwork,
-    meta, sensor, model, horizon, step, requestedStep, cursor, requestedCursor, seeking, lastStep, finalOriginStep, withinOrigins,
+    geographyRequest, networkRequest, previousNetworkRequest, geography, networkRows, networkTimestamp, loadGeography, loadNetwork, loadPreviousNetwork,
+    meta, sensor, model, horizon, step, requestedStep, cursor, requestedCursor, seeking, lastStep, finalOriginStep, withinOrigins, canRequestForecast,
     playbackSpeed, playing, setStep, togglePlayback, history, models, requestForecast, cases, active, chartMarker,
-    metricRows, metricHorizon, policy,
+    metrics, metricRows, metricHorizon, policy, previousNetworkRows,
   }
 }
 

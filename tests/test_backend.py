@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from backend import app as api
 from backend.replay import Replay
 from src.evaluation.comparison import PREDICTION_KEYS, artifact_specs
+from src.data.inspection import load_graph_bundle
 
 
 @pytest.fixture
@@ -126,6 +127,7 @@ def test_network_forecast_contract(sample):
         assert response.status_code == status
     for endpoint in ("metadata", "roads"):
         assert client.get(f"/api/spatial/{endpoint}").status_code == 503
+    assert client.get("/api/graph").status_code == 503
 
 
 def test_startup_fails_for_missing_input(tmp_path):
@@ -175,6 +177,23 @@ def test_real_artifact_replay(monkeypatch):
         metadata = client.get("/api/metadata").json()
         assert metadata["source_artifact_sha256"] == published["source_artifact_sha256"]
         assert len(metadata["sensor_ids"]) == 207
+        graph_response = client.get("/api/graph")
+        assert graph_response.status_code == 200
+        graph = graph_response.json()
+        bundle = load_graph_bundle(root / "data/raw/metr-la/adj_mx_METR-LA.pkl")
+        assert graph["sensor_ids"] == bundle.sensor_ids == metadata["sensor_ids"]
+        reconstructed = np.zeros_like(bundle.adjacency)
+        for edge in graph["edges"]:
+            source, target = (bundle.sensor_id_to_index[edge[key]] for key in ("source", "target"))
+            assert reconstructed[source, target] == 0
+            reconstructed[source, target] = edge["weight"]
+        np.testing.assert_array_equal(reconstructed, bundle.adjacency)
+        assert graph["edge_count"] == 1722 and graph["non_self_edge_count"] == 1515 and graph["self_loop_count"] == 207
+        assert graph["density_including_self"] == np.count_nonzero(reconstructed) / 207**2
+        non_self = (reconstructed != 0) & ~np.eye(207, dtype=bool)
+        assert graph["density_excluding_self"] == int(non_self.sum()) / (207 * 206)
+        assert graph["zero_non_self_in_degree"] == int((non_self.sum(axis=0) == 0).sum())
+        assert graph["zero_non_self_out_degree"] == int((non_self.sum(axis=1) == 0).sum())
         spatial_dir = root / "data/spatial"
         if (spatial_dir / "sensors.csv").is_file():
             spatial_response = client.get("/api/spatial/metadata")

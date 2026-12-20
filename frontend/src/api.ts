@@ -85,6 +85,20 @@ export interface Metric {
   excluded_count: number
 }
 
+export interface GraphEdge { source: string; target: string; weight: number }
+export interface SensorGraph {
+  sensor_ids: string[]
+  adjacency_sha256: string
+  edge_count: number
+  non_self_edge_count: number
+  self_loop_count: number
+  density_including_self: number
+  density_excluding_self: number
+  zero_non_self_in_degree: number
+  zero_non_self_out_degree: number
+  edges: GraphEdge[]
+}
+
 export function createReplayApi(
   base = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api',
 ) {
@@ -116,6 +130,7 @@ export function createReplayApi(
         origin_timestamp: origin, model, horizon_minutes: String(horizon),
       }),
     metrics: (signal: AbortSignal) => get<{ metrics: Metric[] }>('metrics', signal),
+    graph: (signal: AbortSignal) => get<SensorGraph>('graph', signal),
   }
 }
 
