@@ -31,6 +31,25 @@ A follow-up browser check delayed genuine network snapshot responses by 500 ms. 
 
 The subsequent atomic timeline verification delayed the genuine network and history responses by 450 and 750 ms respectively. Long-range forward and backward seeks, a rapid sequence of slider changes, and four distinct playback frames across 63 sampled states kept the clock, map and available-reading summary together, with no incomplete-frame flashes. Seeking backward to 2012-06-18 15:30:00 displayed the verified 207 readings, 11 recorded zeros and the selected sensor's 65 mph measurement once the complete frame arrived.
 
+## Network-wide forecast visualization
+
+Choose **Entire network**, select a model and horizon, and request a network forecast at a confirmed replay origin. The existing `/api/forecasts/network` endpoint returns the 207 canonical sensor predictions from frozen historical archives. The pin retains its model, horizon, origin and target while the replay advances or the selectors change. A new network forecast replaces the pin, and clearing it returns the map to Observed. The selected-sensor forecast and its comparison remain independent. The system visualizes frozen historical predictions rather than performing live model inference.
+
+| Mode | Display |
+| --- | --- |
+| Observed | Recorded speeds at the confirmed replay timestamp |
+| Predicted | The pinned network predictions at the forecast target, available from the origin |
+| Target actual | Recorded observations at that exact pinned target |
+| Absolute error | Per-sensor absolute differences for eligible targets at that exact pinned target |
+
+The target actual and error modes become available only when both the requested and confirmed replay times reach the pinned target. Rewinding before the target hides actuals, errors and evaluation results immediately. Rewinding before the origin also hides the predictions. The target snapshot is reused if the confirmed replay frame matches the target, otherwise the frontend requests that exact timestamp once and caches it for the pin. Superseded and cleared requests are cancelled, and stale results are ignored. The geographic viewport and selected sensor remain stable when switching modes.
+
+Predicted speeds use the same positive-speed bands as observed speeds through 70 mph. Predicted zero is a blue square, negative predictions use a downward triangle, and values above 70 mph use an upward triangle. The exact values remain in mph without clipping. Absolute error uses fixed bands below 2, 2 to below 5, 5 to below 10, and at least 10 mph. A grey square indicates an excluded target, and a hollow grey circle indicates unavailable data. Recorded zero remains a distinct observation category.
+
+Pinned evaluation uses finite nonzero actual targets for the primary policy and all finite actual targets for the zero-inclusive policy. These rules were checked against the masks in the four frozen archives. MAE and RMSE use full-precision prediction errors for eligible observations with available predictions. With zero evaluable observations both metrics are unavailable. Pinned metrics describe one model, origin and horizon across its network, whereas locked-test metrics summarize the published held-out test set. A real example at 2012-06-25 17:35, DCGRU-64 +60 minutes, gives primary eligibility 194/207, MAE 7.019 mph and RMSE 11.907 mph. The zero-inclusive policy gives eligibility 207/207, MAE 9.614 mph and RMSE 16.968 mph.
+
+A local Chromium check at 1440 px measured approximately 181 ms for network request and predicted display, 369 ms to the first 4× replay update, 72 ms for exact target retrieval, 113 ms for the actual mode and 181 ms for the error mode. Road and coordinate data were each fetched once, and the pinned target snapshot was reused. At 390 px the map remained visible without horizontal overflow. These measurements are representative local observations and depend on device and server performance. The observed and target speeds retain the uncertainty of recorded zeros. Geographic roads are contextual, and sensor-point predictions do not establish traffic speeds for entire road segments or causal effects.
+
 ## Run locally
 
 Use **Node.js 22.12 or newer within the Node 22 series**. The dependency lockfile was verified on Node 22.22.2. Start FastAPI from the repository root after following the [API setup and artifact restoration guide](../docs/api.md).

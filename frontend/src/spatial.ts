@@ -1,4 +1,5 @@
 import type { HighwayGeometry, Observation, SpatialMetadata } from './api'
+import type { MapMode } from './networkForecast'
 
 export interface GeographicData {
   metadata: SpatialMetadata
@@ -25,6 +26,48 @@ export function speedMarkerSize(value: number | null | undefined) {
   // Circle diameter is scaled visually over 0–80 mph; stored speeds are unchanged.
   if (value == null || !Number.isFinite(value) || value === 0) return 7.5
   return 5.5 + 5 * Math.max(0, Math.min(80, value)) / 80
+}
+
+const predictedCategories = [
+  { ...speedCategories[0], label: '40–70 mph' }, speedCategories[1], { ...speedCategories[2], label: '>0–<20 mph' },
+  { key: 'predicted-zero', label: 'Predicted zero', description: 'Predicted zero — model output', color: '#8cbcff', symbol: 'rect' },
+  { key: 'negative', label: 'Negative', description: 'Negative prediction — outside observed range', color: '#f47c78', symbol: 'triangle' },
+  { key: 'above70', label: '>70 mph', description: 'Prediction above 70 mph — outside observed range', color: '#2dd4bf', symbol: 'triangle' },
+  { ...speedCategories[4], description: 'Unavailable prediction' },
+] as const
+
+const errorCategories = [
+  { key: 'error-low', label: '<2 mph', description: 'Absolute error below 2 mph', color: '#76d5f8', symbol: 'circle' },
+  { key: 'error-mid', label: '2–<5 mph', description: 'Absolute error 2 to below 5 mph', color: '#ada2ff', symbol: 'circle' },
+  { key: 'error-high', label: '5–<10 mph', description: 'Absolute error 5 to below 10 mph', color: '#f5bd63', symbol: 'circle' },
+  { key: 'error-largest', label: '≥10 mph', description: 'Absolute error at least 10 mph', color: '#f47c9c', symbol: 'circle' },
+  { key: 'excluded', label: 'Excluded target', description: 'Recorded-zero target excluded by primary policy', color: '#64748b', symbol: 'rect' },
+  { ...speedCategories[4], label: 'Unavailable error', description: 'Unavailable target or prediction' },
+] as const
+
+export function mapCategory(mode: MapMode, value: number | null | undefined, excluded = false) {
+  if (mode === 'predicted') {
+    if (value == null || !Number.isFinite(value)) return predictedCategories[6]
+    if (value < 0) return predictedCategories[4]
+    if (value > 70) return predictedCategories[5]
+    if (value === 0) return predictedCategories[3]
+    if (value < 20) return predictedCategories[2]
+    if (value < 40) return predictedCategories[1]
+    return predictedCategories[0]
+  }
+  if (mode === 'error') {
+    if (excluded) return errorCategories[4]
+    if (value == null || !Number.isFinite(value)) return errorCategories[5]
+    if (value < 2) return errorCategories[0]
+    if (value < 5) return errorCategories[1]
+    if (value < 10) return errorCategories[2]
+    return errorCategories[3]
+  }
+  return speedCategory(value)
+}
+
+export function mapLegend(mode: MapMode) {
+  return mode === 'predicted' ? predictedCategories : mode === 'error' ? errorCategories : speedCategories
 }
 
 export function validateSnapshot(rows: Observation[], ids: string[], timestamp: string) {

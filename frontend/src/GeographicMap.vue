@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Minus, Plus, RotateCcw } from 'lucide-vue-next'
 import { init, registerMap, use, type ECharts } from 'echarts/core'
 import { ScatterChart } from 'echarts/charts'
 import { GeoComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import type { Observation } from './api'
-import { type GeographicData, projectGeography, speedCategory, speedCategories, speedMarkerSize } from './spatial'
+import { mapModes, type MapMode, type MapReading } from './networkForecast'
+import { type GeographicData, projectGeography, mapCategory, mapLegend, speedMarkerSize } from './spatial'
 
 use([ScatterChart, GeoComponent, TooltipComponent, CanvasRenderer])
 
 const props = defineProps<{
   geography: GeographicData
-  observations: Observation[]
+  readings: MapReading[]
+  mode: MapMode
   selected: string
   timestamp: string
 }>()
@@ -25,20 +26,25 @@ const seriesId = 'observed-sensors'
 let chart: ECharts | undefined
 let resizeObserver: ResizeObserver | undefined
 let renderedTimestamp = ''
+let renderedMode: MapMode = 'observed'
+const modeLabel = computed(() => mapModes.find(item => item.key === props.mode)?.label ?? 'Observed')
+const legend = computed(() => mapLegend(props.mode))
 
 const sensors = props.geography.metadata.sensors.map(sensor => ({
   id: sensor.sensor_id, point: projection.project(sensor.longitude, sensor.latitude),
 }))
 
 function markerData() {
-  const values = new Map(props.observations.map(row => [row.sensor_id, row.speed_mph]))
+  const values = new Map(props.readings.map(row => [row.sensor_id, row]))
   return sensors.map(sensor => {
-    const speed = values.get(sensor.id) ?? null
-    const category = speedCategory(speed)
+    const reading = values.get(sensor.id)
+    const speed = reading?.value ?? null
+    const category = mapCategory(props.mode, speed, reading?.excluded)
     const selected = sensor.id === props.selected
     return {
-      id: sensor.id, name: sensor.id, value: sensor.point, speed_mph: speed,
-      symbol: category.symbol, symbolSize: selected ? 13 : speedMarkerSize(speed),
+      id: sensor.id, name: sensor.id, value: sensor.point, speed_mph: speed, excluded: reading?.excluded ?? false,
+      symbol: category.symbol, symbolRotate: category.key === 'negative' ? 180 : 0,
+      symbolSize: selected ? 13 : props.mode === 'error' ? 8 : speedMarkerSize(speed),
       itemStyle: { color: category.color, opacity: 1, borderColor: selected ? '#effaff' : '#0a1424',
         borderWidth: selected ? 2.4 : 0.8 },
     }
@@ -48,9 +54,10 @@ function markerData() {
 function updateMarkers() {
   chart?.dispatchAction({ type: 'hideTip' })
   // The registered SVG road graphic and geo camera are reused by ECharts.
-  const advancing = !!renderedTimestamp && props.timestamp > renderedTimestamp
+  const advancing = props.mode === 'observed' && renderedMode === 'observed' && !!renderedTimestamp && props.timestamp > renderedTimestamp
   chart?.setOption({ series: [{ id: seriesId, animation: advancing, data: markerData() }] })
   renderedTimestamp = props.timestamp
+  renderedMode = props.mode
 }
 
 function zoom(factor: number) {
@@ -75,15 +82,17 @@ onMounted(() => {
   registerMap(mapName, { svg: projection.svg })
   chart = init(element.value)
   renderedTimestamp = props.timestamp
+  renderedMode = props.mode
   chart.setOption({
     animation: false,
     tooltip: {
       trigger: 'item', renderMode: 'richText', confine: true,
       backgroundColor: '#152238', borderColor: '#425873', textStyle: { color: '#edf4ff' },
       formatter: (params: unknown) => {
-        const { name, data } = params as { name: string; data: { speed_mph: number | null } }
+        const { name, data } = params as { name: string; data: { speed_mph: number | null; excluded: boolean } }
         const speed = data.speed_mph
-        return `Sensor ${name}\n${speed === null ? 'Unavailable' : `${speed.toFixed(2)} mph`}\n${speedCategory(speed).description}\n${props.timestamp.replace('T', ' ')}`
+        const category = mapCategory(props.mode, speed, data.excluded)
+        return `Sensor ${name}\n${modeLabel.value}: ${data.excluded ? 'Excluded' : speed === null ? 'Unavailable' : `${speed.toFixed(2)} mph`}\n${category.description}\n${props.timestamp.replace('T', ' ')}`
       },
     },
     geo: {
@@ -101,13 +110,14 @@ onMounted(() => {
     if (sensors.some(sensor => sensor.id === event.name)) emit('select-sensor', event.name)
   })
   resizeObserver = new ResizeObserver(() => {
-    chart?.resize()
+    if (!chart || !element.value?.clientWidth || !element.value.clientHeight) return
+    chart.resize()
     chart?.setOption({ geo: { id: geoId, layoutSize: fittedMapSize() } })
   })
   resizeObserver.observe(element.value)
 })
 
-watch(() => [props.observations, props.selected], updateMarkers)
+watch(() => [props.readings, props.selected, props.mode], updateMarkers)
 onBeforeUnmount(() => { resizeObserver?.disconnect(); chart?.dispose() })
 </script>
 
@@ -119,11 +129,11 @@ onBeforeUnmount(() => { resizeObserver?.disconnect(); chart?.dispose() })
       <button type="button" aria-label="Zoom out" title="Zoom out" @click="zoom(1 / 1.4)"><Minus :size="18" /></button>
       <button type="button" aria-label="Reset geographic view" title="Reset geographic view" @click="resetView"><RotateCcw :size="17" /></button>
     </div>
-    <div ref="element" class="geographic-canvas" role="img" aria-label="Geographic map of Los Angeles highways and METR-LA observed traffic sensors" data-testid="geographic-map"></div>
+    <div ref="element" class="geographic-canvas" role="img" :aria-label="`Geographic map of Los Angeles highways and METR-LA sensors — ${modeLabel}`" data-testid="geographic-map"></div>
     <a class="map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
   </div>
-  <div class="speed-legend" aria-label="Observed speed visualization legend">
-    <span v-for="category in speedCategories" :key="category.key">
+  <div class="speed-legend" :aria-label="`${modeLabel} visualization legend`">
+    <span v-for="category in legend" :key="category.key">
       <i :class="['speed-dot', category.key]" :style="{ '--marker-color': category.color }"></i>{{ category.label }}
     </span>
     <span><i class="speed-dot selected"></i>Selected</span>

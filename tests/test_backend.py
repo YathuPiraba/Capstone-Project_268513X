@@ -188,9 +188,16 @@ def test_real_artifact_replay(monkeypatch):
         for spec in specs:
             with np.load(spec.artifact_path, allow_pickle=False) as frozen:
                 assert metadata["sensor_ids"] == frozen["sensor_ids"].tolist()
-                for endpoint, row, col in (("start", 0, 0), ("end", -1, -1)):
-                    origin = metadata["forecast_origins"][endpoint]
-                    assert origin == api.timestamp_text(frozen["forecast_origin_timestamps"][row])
+                target_values = frozen["targets_mph"]
+                np.testing.assert_array_equal(np.isfinite(target_values), frozen["finite_including_zero_mask"])
+                np.testing.assert_array_equal(np.isfinite(target_values) & (target_values != 0), frozen["primary_nonzero_mask"])
+                origin_count = len(frozen["forecast_origin_timestamps"])
+                cases = (("start", 0, 0), (None, origin_count // 3, 103),
+                         (None, 2 * origin_count // 3, 153), ("end", -1, -1))
+                for endpoint, row, col in cases:
+                    origin = api.timestamp_text(frozen["forecast_origin_timestamps"][row])
+                    if endpoint is not None:
+                        assert origin == metadata["forecast_origins"][endpoint]
                     for model in spec.models:
                         for i, horizon in enumerate((15, 30, 60)):
                             response = client.get("/api/forecasts", params=forecast_params(
@@ -224,6 +231,7 @@ def test_real_artifact_replay(monkeypatch):
                                 "timestamp": response["target_timestamp"],
                             }).json()
                             assert [item["sensor_id"] for item in target] == metadata["sensor_ids"]
+                            assert all(item["timestamp"] == response["target_timestamp"] for item in target)
                             actuals = np.array([item["speed_mph"] for item in target], dtype=frozen["targets_mph"].dtype)
                             np.testing.assert_array_equal(actuals, frozen["targets_mph"][row, i])
                             np.testing.assert_array_equal(np.isfinite(actuals), frozen["finite_including_zero_mask"][row, i])

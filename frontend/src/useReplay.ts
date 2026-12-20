@@ -8,7 +8,7 @@ const minutes = 60_000
 const clock = (value: string) => Date.parse(value + 'Z')
 const timestamp = (value: number) => new Date(value).toISOString().slice(0, 19)
 
-function useRequest() {
+export function useRequest() {
   const loading = ref(false)
   const error = ref('')
   let current: AbortController | undefined

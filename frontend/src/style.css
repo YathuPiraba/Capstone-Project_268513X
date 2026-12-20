@@ -71,10 +71,11 @@
   .sensor-workspace { @apply lg:grid-rows-[minmax(0,1fr)_auto]; }
   .geographic-panel { @apply flex min-w-0 flex-col; }
   .map-frame { @apply relative flex min-h-[360px] flex-1 overflow-hidden rounded-xl border border-[#263a50] bg-[#091321]; }
-  .geographic-canvas { @apply h-full w-full flex-1; }
+  /* ECharts sizes its renderer in pixels; keep it out of the grid row's intrinsic height. */
+  .geographic-canvas { @apply absolute inset-0; }
   .map-unavailable { @apply grid min-h-[360px] flex-1 place-items-center rounded-xl border border-dashed border-line bg-[#091321] px-6 text-center text-sm text-muted; }
   @media (min-width: 1024px) {
-    .geographic-canvas, .map-unavailable { min-height: clamp(350px, calc(100vh - 575px), 530px); }
+    .map-frame, .map-unavailable { min-height: clamp(350px, calc(100vh - 575px), 530px); }
   }
   .map-overlay { @apply absolute z-10; }
   .map-tools { @apply right-3 top-3 flex flex-col gap-1.5; }
@@ -86,8 +87,19 @@
   .speed-legend > span { @apply inline-flex items-center gap-1.5; }
   .speed-dot { @apply inline-block size-2.5 shrink-0 rounded-full; background: var(--marker-color); }
   .speed-dot.zero { @apply rotate-45 rounded-[1px]; }
+  .speed-dot.predicted-zero, .speed-dot.excluded { @apply rounded-[1px]; }
+  .speed-dot.negative { border-radius: 0; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+  .speed-dot.above70 { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
   .speed-dot.missing { background: transparent; border: 1.5px solid var(--marker-color); }
   .speed-dot.selected { @apply size-3.5 border-2 border-ink bg-teal; }
+  .mode-controls { @apply flex flex-wrap gap-1.5; }
+  .mode-controls button { @apply rounded-md px-3 py-1.5 text-xs; }
+  .mode-controls button[aria-pressed="true"] { @apply border-teal bg-[#163d45] text-teal; }
+  .network-pin { @apply rounded-lg border border-line bg-[#132238] p-3; }
+  .pin-statistics { @apply grid grid-cols-2 gap-2 sm:grid-cols-4; }
+  .pin-statistics > div { @apply flex min-w-0 flex-col gap-0.5; }
+  .pin-statistics span { @apply text-xs leading-tight text-muted; }
+  .pin-statistics strong { @apply text-sm font-semibold tabular-nums; }
   .replay-controls { @apply mt-4 border-t border-line pt-4; }
   .provenance { @apply text-xs leading-relaxed text-muted; }
   .provenance summary { @apply cursor-pointer font-medium text-ink; }

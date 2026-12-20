@@ -61,6 +61,19 @@ export interface Forecast {
   finite_including_zero_mask: boolean
 }
 
+export interface SensorPrediction {
+  sensor_id: string
+  prediction_mph: number | null
+}
+
+export interface NetworkForecast {
+  model: Model
+  horizon_minutes: Horizon
+  origin_timestamp: string
+  target_timestamp: string
+  forecasts: SensorPrediction[]
+}
+
 export interface Metric {
   model: Model
   model_label: string
@@ -97,6 +110,10 @@ export function createReplayApi(
     forecast: (signal: AbortSignal, origin: string, sensor: string, model: Model, horizon: Horizon) =>
       get<Forecast>('forecasts', signal, {
         origin_timestamp: origin, sensor_id: sensor, model, horizon_minutes: String(horizon),
+      }),
+    networkForecast: (signal: AbortSignal, origin: string, model: Model, horizon: Horizon) =>
+      get<NetworkForecast>('forecasts/network', signal, {
+        origin_timestamp: origin, model, horizon_minutes: String(horizon),
       }),
     metrics: (signal: AbortSignal) => get<{ metrics: Metric[] }>('metrics', signal),
   }

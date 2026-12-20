@@ -3,15 +3,16 @@ import { defineComponent, h, onMounted } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createReplayApi, type Horizon, type ReplayApi } from '../src/api'
 import { useReplay } from '../src/useReplay'
+import { useNetworkForecast } from '../src/useNetworkForecast'
 import App from '../src/App.vue'
 
 vi.mock('../src/SpeedChart.vue', () => ({ __esModule: true, default: { render: () => null } }))
 vi.mock('../src/GeographicMap.vue', () => ({ __esModule: true, default: defineComponent({
-  props: ['selected', 'timestamp', 'observations', 'geography'],
+  props: ['selected', 'timestamp', 'readings', 'mode', 'geography'],
   emits: ['select-sensor'],
   setup(props, { emit }) {
     return () => h('button', { 'data-testid': 'map-selection', 'data-selected': props.selected,
-      'data-timestamp': props.timestamp, onClick: () => emit('select-sensor', '007') }, 'Select map sensor')
+      'data-timestamp': props.timestamp, 'data-mode': props.mode, onClick: () => emit('select-sensor', '007') }, 'Select map sensor')
   },
 }) }))
 
@@ -54,6 +55,10 @@ function fixture() {
       target_timestamp: tick(origin, horizon), prediction_mph: 42,
       actual_mph: 0, primary_nonzero_mask: false, finite_including_zero_mask: true,
     })),
+    networkForecast: vi.fn<ReplayApi['networkForecast']>().mockImplementation(async (_signal, origin, model, horizon) => ({
+      origin_timestamp: origin, target_timestamp: tick(origin, horizon), model, horizon_minutes: horizon,
+      forecasts: [{ sensor_id: '773869', prediction_mph: 0 }, { sensor_id: '007', prediction_mph: 50 }],
+    })),
     metrics: vi.fn<ReplayApi['metrics']>().mockResolvedValue({ metrics: [
       { model: 'dcrnn', model_label: 'DCGRU-64', horizon_minutes: 60,
         mask_policy: 'finite_nonzero_targets', mae_mph: 4, rmse_mph: 8, eligible_count: 10, excluded_count: 2 },
@@ -68,15 +73,17 @@ let wrapper: VueWrapper | undefined
 
 async function setup(api = fixture()) {
   let replay!: ReturnType<typeof useReplay>
+  let network!: ReturnType<typeof useNetworkForecast>
   wrapper = mount(defineComponent({
     setup() {
       replay = useReplay(api)
+      network = useNetworkForecast(api, replay)
       onMounted(replay.connect)
       return () => h('div')
     },
   }))
   await flushPromises()
-  return { replay, api }
+  return { replay, api, network }
 }
 
 afterEach(() => {
@@ -429,6 +436,111 @@ describe('historical replay', () => {
     expect(replay.networkTimestamp.value).toBe(replay.cursor.value)
     expect(replay.networkRequest.error.value).toBe('')
   })
+
+  it('pins a network forecast, gates map modes and derives both policies from exact target observations', async () => {
+    const { replay, api, network } = await setup()
+    await replay.setStep(1)
+    replay.horizon.value = 15
+    await replay.requestForecast()
+    await network.requestPin()
+    expect(network.visiblePin.value).toMatchObject({ origin_timestamp: lastOrigin, target_timestamp: tick(lastOrigin, 15) })
+    expect(network.mode.value).toBe('predicted')
+    expect(network.displayedRows.value.map(row => row.value)).toEqual([0, 50])
+    expect(network.modeAvailable('actual')).toBe(false)
+    expect(network.modeAvailable('error')).toBe(false)
+    expect(network.evaluation.value).toBeUndefined()
+    expect(api.networkObservations.mock.calls.every(([, time]) => time < tick(lastOrigin, 15))).toBe(true)
+    expect(replay.active.value?.prediction).toBe(42)
+
+    await replay.setStep(4)
+    await flushPromises()
+    expect(network.modeAvailable('actual')).toBe(true)
+    expect(network.modeAvailable('error')).toBe(true)
+    network.mode.value = 'actual'
+    expect(network.displayedRows.value.map(row => row.value)).toEqual([0, 56])
+    network.mode.value = 'error'
+    expect(network.displayedRows.value).toEqual([{ sensor_id: '773869', value: null, excluded: true },
+      { sensor_id: '007', value: 6, excluded: false }])
+    expect(network.evaluation.value).toMatchObject({ eligible: 1, excluded: 1, mae: 6, rmse: 6 })
+    network.evaluationPolicy.value = 'all_finite_targets_including_zeros'
+    expect(network.displayedRows.value.map(row => row.value)).toEqual([0, 6])
+    expect(network.evaluation.value).toMatchObject({ eligible: 2, excluded: 0, mae: 3, rmse: Math.sqrt(18) })
+
+    api.networkObservations.mockResolvedValueOnce([{ sensor_id: '773869', timestamp: tick(lastOrigin, 20), speed_mph: 10 },
+      { sensor_id: '007', timestamp: tick(lastOrigin, 20), speed_mph: 75 }])
+    await replay.setStep(5)
+    expect(network.displayedRows.value.map(row => row.value)).toEqual([0, 6])
+    expect(network.displayedTime.value).toBe(tick(lastOrigin, 15))
+    await replay.setStep(3)
+    expect(network.mode.value).toBe('observed')
+    expect(network.evaluation.value).toBeUndefined()
+    expect(network.modeAvailable('predicted')).toBe(true)
+    await replay.setStep(0)
+    expect(network.visiblePin.value).toBeUndefined()
+    expect(network.modeAvailable('predicted')).toBe(false)
+    await replay.setStep(4)
+    await flushPromises()
+    expect(network.evaluation.value?.mae).toBe(3)
+    expect(api.networkObservations.mock.calls.filter(([, time]) => time === tick(lastOrigin, 15))).toHaveLength(1)
+    network.clearPin()
+    expect(network.visiblePin.value).toBeUndefined()
+    expect(replay.active.value?.prediction).toBe(42)
+  })
+
+  it('fetches the exact pinned target on a jump past it and ignores canceled target responses', async () => {
+    const { replay, api, network } = await setup()
+    replay.horizon.value = 15
+    await network.requestPin()
+    const target = tick(start, 15)
+    let finish!: (rows: Awaited<ReturnType<ReplayApi['networkObservations']>>) => void
+    const original = api.networkObservations.getMockImplementation()!
+    api.networkObservations.mockImplementation(async (...args) => args[1] === target
+      ? new Promise(resolve => { finish = resolve }) : original(...args))
+    await replay.setStep(5)
+    await flushPromises()
+    expect(network.targetRequest.loading.value).toBe(true)
+    const stale = api.networkObservations.mock.lastCall![0]
+    expect(api.networkObservations.mock.lastCall![1]).toBe(target)
+    await replay.setStep(1)
+    await flushPromises()
+    expect(stale.aborted).toBe(true)
+    finish([{ timestamp: target, sensor_id: '773869', speed_mph: 99 }, { timestamp: target, sensor_id: '007', speed_mph: 99 }])
+    await flushPromises()
+    expect(network.evaluation.value).toBeUndefined()
+    api.networkObservations.mockImplementation(original)
+    await replay.setStep(5)
+    await flushPromises()
+    expect(network.evaluation.value?.rows[0].actual).toBe(0)
+    expect(network.selectedEvaluation.value?.eligible).toBe(false)
+  })
+
+  it('preserves the previous network pin on invalid requests and cancels replacement when cleared', async () => {
+    const { replay, api, network } = await setup()
+    await network.requestPin()
+    const pin = network.visiblePin.value
+    replay.model.value = 'gru'
+    replay.horizon.value = 30
+    expect(network.visiblePin.value).toBe(pin)
+    const valid = await api.networkForecast(new AbortController().signal, start, 'gru', 30)
+    api.networkForecast.mockResolvedValueOnce({ ...valid, forecasts: [...valid.forecasts].reverse() })
+    await network.requestPin()
+    expect(network.request.error.value).toContain('canonical sensor order')
+    expect(network.visiblePin.value).toBe(pin)
+    let finish!: (value: typeof valid) => void
+    api.networkForecast.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const pending = network.requestPin()
+    const signal = api.networkForecast.mock.lastCall![0]
+    network.clearPin()
+    expect(signal.aborted).toBe(true)
+    finish(valid)
+    await pending
+    expect(network.visiblePin.value).toBeUndefined()
+    expect(network.mode.value).toBe('observed')
+    await replay.setStep(replay.lastStep.value)
+    const count = api.networkForecast.mock.calls.length
+    await network.requestPin()
+    expect(api.networkForecast).toHaveBeenCalledTimes(count)
+  })
 })
 
 it('passes a naive timestamp, sensor string and cancellation signal to the configured API', async () => {
@@ -458,6 +570,10 @@ function mockBrowserApi(api: ReturnType<typeof fixture>) {
         : api.networkObservations(signal, params.get('timestamp')!),
       '/api/spatial/metadata': () => api.spatialMetadata(signal),
       '/api/spatial/roads': () => api.spatialRoads(signal),
+      '/api/forecasts': () => api.forecast(signal, params.get('origin_timestamp')!, params.get('sensor_id')!,
+        params.get('model') as Parameters<ReplayApi['forecast']>[3], Number(params.get('horizon_minutes')) as Horizon),
+      '/api/forecasts/network': () => api.networkForecast(signal, params.get('origin_timestamp')!,
+        params.get('model') as Parameters<ReplayApi['networkForecast']>[2], Number(params.get('horizon_minutes')) as Horizon),
     }[url.pathname]
     if (!data) throw new Error('Unexpected request: ' + url.pathname)
     return { ok: true, json: data }
@@ -586,4 +702,32 @@ it('keeps a complete verified frame visible while the timeline seeks backward to
   expect(wrapper.get('[data-testid="map-timestamp"]').text()).toBe(lastOrigin.replace('T', ' '))
   expect(wrapper.get('[data-testid="selected-speed"]').text()).toContain('35.00')
   expect(wrapper.text()).toContain(`As of ${lastOrigin.replace('T', ' ')}`)
+})
+
+it('requests a network pin through the shared scope controls and reveals evaluation only at the target', async () => {
+  mockBrowserApi(fixture())
+  wrapper = mount(App)
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text() === 'Entire network')!.trigger('click')
+  await wrapper.findAll('button').find(button => button.text() === 'Request network forecast')!.trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[data-testid="network-pin"]').text()).toContain('DCGRU-64')
+  expect(wrapper.get('[data-testid="map-selection"]').attributes('data-mode')).toBe('predicted')
+  expect(wrapper.text()).toContain(`Forecast for ${tick(start, 60).replace('T', ' ')}`)
+  expect(wrapper.get('#case-title').text()).toBe('Selected-sensor forecast comparison')
+  expect(wrapper.find('[data-testid="network-evaluation"]').exists()).toBe(false)
+  expect(wrapper.findAll('button').find(button => button.text() === 'Target actual')!.element.disabled).toBe(true)
+  const timeline = wrapper.get<HTMLInputElement>('#timeline')
+  await timeline.setValue(12)
+  await flushPromises()
+  expect(wrapper.get('[data-testid="network-mae"]').text()).toContain('6.000')
+  await wrapper.findAll('button').find(button => button.text() === 'Absolute error')!.trigger('click')
+  expect(wrapper.get('[data-testid="map-selection"]').attributes('data-mode')).toBe('error')
+  expect(wrapper.get('[data-testid="selected-speed"]').text()).toBe('Excluded')
+  await wrapper.findAll('select').find(select => select.element.options[0]?.text === 'Primary · finite, nonzero')!.setValue('all_finite_targets_including_zeros')
+  expect(wrapper.get('[data-testid="network-mae"]').text()).toContain('3.000')
+  await timeline.setValue(0)
+  await flushPromises()
+  expect(wrapper.find('[data-testid="network-evaluation"]').exists()).toBe(false)
+  expect(wrapper.get('[data-testid="map-selection"]').attributes('data-mode')).toBe('observed')
 })

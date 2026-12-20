@@ -5,10 +5,16 @@ import {
   GitCompareArrows, MapPin, Pause, Play, Search, Target, Zap,
 } from 'lucide-vue-next'
 import { useReplay } from './useReplay'
-import { speedCategory } from './spatial'
+import { createReplayApi } from './api'
+import { useNetworkForecast } from './useNetworkForecast'
+import { mapModes } from './networkForecast'
+import { mapCategory } from './spatial'
+import NetworkForecastPanel from './NetworkForecastPanel.vue'
 
 const SpeedChart = defineAsyncComponent(() => import('./SpeedChart.vue'))
 const GeographicMap = defineAsyncComponent(() => import('./GeographicMap.vue'))
+const api = createReplayApi()
+const replay = useReplay(api)
 
 const {
   startup, historyRequest, forecastRequest, metricsRequest, connect, loadHistory, loadMetrics,
@@ -16,7 +22,15 @@ const {
   meta, sensor, model, horizon, step, requestedStep, cursor, requestedCursor, seeking, lastStep, finalOriginStep, withinOrigins,
   playbackSpeed, playing, setStep, togglePlayback, history, requestForecast, cases, active,
   metricRows, metricHorizon, policy, chartMarker: marker,
-} = useReplay()
+} = replay
+
+const { request: networkPinRequest, targetRequest, requestPin, clearPin, loadTarget,
+  mode, modeAvailable, visiblePin, reachedPin, targetRows, evaluation, evaluationPolicy,
+  predictionSummary, selectedPrediction, selectedEvaluation, displayedRows, displayedTime } = useNetworkForecast(api, replay)
+const forecastScope = ref<'sensor' | 'network'>('sensor')
+const { loading: networkForecasting, error: networkForecastError } = networkPinRequest
+const { loading: targetLoading, error: targetError } = targetRequest
+const modeLabel = computed(() => mapModes.find(item => item.key === mode.value)?.label ?? 'Observed')
 
 const { loading: connecting, error: connectionError } = startup
 const { loading: historyLoading, error: historyError } = historyRequest
@@ -42,6 +56,14 @@ const currentSpeed = computed(() => {
 })
 const selectedReadingTime = computed(() => networkTimestamp.value ||
   (history.value.at(-1)?.timestamp === cursor.value ? cursor.value : ''))
+const selectedMapRow = computed(() => displayedRows.value.find(row => row.sensor_id === sensor.value))
+const mapReading = computed(() => mode.value === 'observed' ? currentSpeed.value : selectedMapRow.value?.value ?? null)
+const readingCategory = computed(() => mapCategory(mode.value, mapReading.value, selectedMapRow.value?.excluded))
+const readingTime = computed(() => mode.value === 'observed' ? selectedReadingTime.value : displayedTime.value)
+const forecastLoading = computed(() => forecastScope.value === 'sensor' ? forecasting.value : networkForecasting.value)
+function requestSelectedScope() {
+  return forecastScope.value === 'sensor' ? requestForecast() : requestPin()
+}
 const summary = computed(() => {
   const available = networkRows.value.flatMap(row => row.speed_mph === null ? [] : [row.speed_mph])
   return {
@@ -52,7 +74,7 @@ const summary = computed(() => {
 })
 const connectionStatus = computed(() => {
   if (connecting.value) return 'Connecting'
-  if (connectionError.value || historyError.value || metricsError.value || forecastError.value || networkError.value || geographyError.value) {
+  if (connectionError.value || historyError.value || metricsError.value || forecastError.value || networkError.value || geographyError.value || networkForecastError.value || targetError.value) {
     return meta.value ? 'API request failed' : 'API unavailable'
   }
   return meta.value ? 'API connected' : 'Connecting'
@@ -104,14 +126,24 @@ onMounted(connect)
         <section class="card geographic-panel order-1" aria-labelledby="map-title">
           <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
             <div><h2 id="map-title"><MapPin /> Traffic network</h2>
-              <p class="muted mt-1">Observed sensor speeds · {{ geography?.roads.features.length.toLocaleString() ?? '—' }} highway ways</p></div>
-            <div class="text-xs text-muted" v-if="networkTimestamp">
-              <span class="sr-only">Displayed observations at </span><time :datetime="networkTimestamp" data-testid="map-timestamp">{{ displayTime(networkTimestamp) }}</time>
+              <p class="muted mt-1">{{ modeLabel }} {{ mode === 'error' ? 'per sensor' : 'sensor speeds' }} · {{ geography?.roads.features.length.toLocaleString() ?? '—' }} highway ways</p></div>
+            <div class="text-xs text-muted" v-if="displayedTime">
+              <span v-if="mode !== 'observed'">Target </span><time :datetime="displayedTime" data-testid="map-timestamp">{{ displayTime(displayedTime) }}</time>
             </div>
             <div class="text-xs text-muted" v-else-if="networkLoading" role="status">Loading current observations…</div>
           </div>
-          <GeographicMap v-if="geography" :geography="geography" :observations="networkRows"
-            :selected="sensor" :timestamp="networkTimestamp" @select-sensor="selectMapSensor" />
+          <div class="mode-controls mb-2" aria-label="Network map mode">
+            <button v-for="item in mapModes" :key="item.key" type="button" :aria-pressed="mode === item.key"
+              :disabled="!modeAvailable(item.key)" @click="mode = item.key">{{ item.label }}</button>
+          </div>
+          <p v-if="!visiblePin" class="text-xs text-muted mb-2">Request a network forecast to visualize predictions and target-time errors.</p>
+          <p v-else-if="!reachedPin" class="text-xs text-muted mb-2">Target actual and absolute error become available at {{ displayTime(visiblePin.target_timestamp) }}.</p>
+          <p v-else-if="targetLoading" class="text-xs text-muted mb-2" role="status">Loading exact target observations…</p>
+          <p v-else-if="targetError" class="notice mb-2" role="alert">Target observations unavailable. {{ targetError }} <button type="button" @click="loadTarget">Retry target</button></p>
+          <NetworkForecastPanel v-if="visiblePin" :pin="visiblePin" :model-label="meta.models[visiblePin.model]"
+            :summary="predictionSummary" :evaluation="evaluation" v-model:policy="evaluationPolicy" @clear="clearPin" />
+          <GeographicMap v-if="geography" :geography="geography" :readings="displayedRows" :mode="mode"
+            :selected="sensor" :timestamp="displayedTime" @select-sensor="selectMapSensor" />
           <div v-else class="map-unavailable" role="status">
             <p v-if="geographyError" role="alert">Geographic assets unavailable. {{ geographyError }}
               <button type="button" class="mt-3" @click="loadGeography">Retry geography</button></p>
@@ -119,7 +151,9 @@ onMounted(connect)
           </div>
           <p v-if="networkError" class="notice mt-3" role="alert">Could not load {{ seeking ? 'the requested replay frame' : 'network observations' }}. {{ networkError }}
             <button type="button" @click="loadNetwork">{{ seeking ? 'Retry replay frame' : 'Retry network observations' }}</button></p>
-          <p class="muted text-xs mt-2">Marker size follows observed speed within the fixed color bands. Recorded zeros have uncertain meaning. Road lines provide neutral geographic context.</p>
+          <p class="muted text-xs mt-2" v-if="mode === 'predicted'">Predicted zeros are model outputs. Negative and above-70 mph predictions are flagged and preserved. Road lines remain geographic context.</p>
+          <p class="muted text-xs mt-2" v-else-if="mode === 'error'">Fixed absolute-error bands are visualization categories. Excluded and unavailable targets have distinct markers. Road lines remain geographic context.</p>
+          <p class="muted text-xs mt-2" v-else>Marker size follows observed speed within the fixed color bands. Recorded zeros have uncertain meaning. Road lines provide neutral geographic context.</p>
           <section class="replay-controls" aria-labelledby="replay-title">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div><h2 id="replay-title"><Clock3 /> Replay timeline</h2>
@@ -159,9 +193,9 @@ onMounted(connect)
             <div><h2 id="history-title"><ChartNoAxesCombined /> Sensor inspection</h2>
               <p class="muted mt-1">Sensor {{ sensor || '—' }}</p></div>
             <div class="text-right">
-              <div class="reading" :style="{ color: speedCategory(currentSpeed).color }" data-testid="selected-speed">{{ mph(currentSpeed) }} <span v-if="currentSpeed !== null">mph</span></div>
-              <p class="text-xs mt-1" :style="{ color: speedCategory(currentSpeed).color }">{{ speedCategory(currentSpeed).description }}</p>
-              <p v-if="selectedReadingTime" class="text-xs text-muted mt-1 tabular-nums">As of {{ displayTime(selectedReadingTime) }}</p>
+              <div class="reading" :style="{ color: readingCategory.color }" data-testid="selected-speed">{{ selectedMapRow?.excluded ? 'Excluded' : mph(mapReading) }} <span v-if="mapReading !== null">mph</span></div>
+              <p class="text-xs mt-1" :style="{ color: readingCategory.color }">{{ mode === 'observed' ? '' : `${modeLabel} · ` }}{{ readingCategory.description }}</p>
+              <p v-if="readingTime" class="text-xs text-muted mt-1 tabular-nums">{{ mode === 'predicted' ? 'Forecast for' : 'As of' }} {{ displayTime(readingTime) }}</p>
             </div>
           </div>
           <p v-if="selectedLocation" class="text-xs text-muted mt-2 tabular-nums" data-testid="sensor-coordinates">{{ selectedLocation.latitude.toFixed(5) }}° latitude · {{ selectedLocation.longitude.toFixed(5) }}° longitude</p>
@@ -176,6 +210,16 @@ onMounted(connect)
             </label>
           </div>
           <p v-if="sensorSearch && !sensors.some(id => id.includes(sensorSearch.trim()))" class="muted mt-2">No matching sensor IDs.</p>
+          <dl v-if="visiblePin && selectedPrediction" class="details mt-3 border-t border-line pt-3" data-testid="network-sensor-inspection">
+            <dt v-if="mode !== 'observed'">Current observed</dt><dd v-if="mode !== 'observed'">{{ mph(currentSpeed) }}<template v-if="currentSpeed !== null"> mph</template></dd>
+            <dt>Pinned network prediction</dt><dd>{{ mph(selectedPrediction.prediction_mph) }}<template v-if="selectedPrediction.prediction_mph !== null"> mph</template></dd>
+            <dt>Pinned target</dt><dd>{{ displayTime(visiblePin.target_timestamp) }}</dd>
+            <template v-if="selectedEvaluation">
+              <dt>Target actual</dt><dd>{{ mph(selectedEvaluation.actual) }}<template v-if="selectedEvaluation.actual !== null"> mph</template></dd>
+              <dt>Absolute error</dt><dd>{{ selectedEvaluation.error === null ? selectedEvaluation.excluded ? 'Excluded' : 'Unavailable' : mph(selectedEvaluation.error) + ' mph' }}</dd>
+              <dt>Target eligibility</dt><dd>{{ selectedEvaluation.eligible ? 'Eligible' : selectedEvaluation.excluded ? 'Excluded' : 'Unavailable' }}</dd>
+            </template>
+          </dl>
           <p v-if="historyError" class="notice mt-3" role="alert">
             Could not load observations. {{ historyError }} <button @click="loadHistory">Retry observations</button>
           </p>
@@ -196,16 +240,25 @@ onMounted(connect)
         <section class="card min-w-0 order-3" aria-labelledby="forecast-title">
           <h2 id="forecast-title"><Target /> Forecast request</h2>
           <div class="mt-4 grid gap-3">
+            <div><span class="text-xs text-muted">Forecast scope · frozen predictions</span>
+              <div class="mode-controls mt-1" aria-label="Forecast scope">
+                <button type="button" :aria-pressed="forecastScope === 'sensor'" @click="forecastScope = 'sensor'">Selected sensor</button>
+                <button type="button" :aria-pressed="forecastScope === 'network'" @click="forecastScope = 'network'">Entire network</button>
+              </div>
+            </div>
             <label><span>Model</span><select v-model="model">
               <option v-for="(name, key) in meta.models" :key="key" :value="key">{{ name }}</option>
             </select></label>
             <label><span>Forecast horizon</span><select v-model.number="horizon">
               <option v-for="value in meta.horizon_minutes" :key="value" :value="value">+{{ value }} minutes</option>
             </select></label>
-            <button class="action justify-center" type="button" :disabled="forecasting || seeking || !withinOrigins || !sensor"
-              :aria-describedby="!withinOrigins ? 'forecast-unavailable' : undefined" @click="requestForecast">
-              <Zap :size="15" />{{ forecasting ? 'Loading forecasts…' : 'Request forecast' }}
+            <button class="action justify-center" type="button" :disabled="forecastLoading || seeking || !withinOrigins || (forecastScope === 'sensor' && !sensor)"
+              :aria-describedby="!withinOrigins ? 'forecast-unavailable' : undefined" @click="requestSelectedScope">
+              <Zap :size="15" />{{ forecastLoading ? 'Loading forecasts…' : forecastScope === 'network' ? 'Request network forecast' : 'Request forecast' }}
             </button>
+            <button v-if="networkForecasting" type="button" @click="clearPin">Cancel network forecast</button>
+            <p v-if="networkForecastError" class="notice" role="alert">Network forecast request failed. {{ networkForecastError }}
+              <button v-if="withinOrigins && !seeking" @click="requestPin">Retry network forecast</button></p>
             <p v-if="!withinOrigins" id="forecast-unavailable" class="muted">
               The saved forecasts for all three horizons end at origin
               <strong class="text-ink">{{ displayTime(meta.forecast_origins.end) }}</strong>.
@@ -216,8 +269,8 @@ onMounted(connect)
               <button v-if="withinOrigins" @click="requestForecast">Retry forecast</button></p>
           </div>
           <div class="mt-4 border-t border-line pt-4">
-            <h3 class="text-sm font-semibold">Pinned forecast</h3>
-            <p v-if="!active" class="muted mt-2">Request a forecast to pin it while the replay advances.</p>
+            <h3 class="text-sm font-semibold">Pinned sensor forecast</h3>
+            <p v-if="!active" class="muted mt-2">Request a selected-sensor forecast to pin it while the replay advances.</p>
             <template v-else>
               <p class="mt-2 text-sm text-cyan">Sensor {{ active.sensor }} · {{ meta.models[active.model] }} · +{{ active.horizon }} min</p>
               <dl class="details mt-3">
@@ -239,7 +292,7 @@ onMounted(connect)
       </div>
 
         <section class="card mb-5 min-w-0" aria-labelledby="case-title">
-          <h2 id="case-title"><GitCompareArrows /> Forecast comparison</h2>
+          <h2 id="case-title"><GitCompareArrows /> Selected-sensor forecast comparison</h2>
           <p v-if="!active" class="muted mt-2">Request a forecast to compare models for the same sensor, origin and horizon.</p>
           <template v-else>
             <p class="muted mt-1">Sensor {{ active.sensor }} · {{ displayTime(active.origin) }} · +{{ active.horizon }} min</p>
