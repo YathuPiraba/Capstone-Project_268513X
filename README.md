@@ -76,7 +76,7 @@ Retrospective observed-speed strata use targets below 20, 20 to below 40, and at
 
 ![UrbanFlow AI system architecture](docs/architecture/urbanflow-system-architecture.png)
 
-The scientific pipeline produces frozen predictions and evaluation summaries. FastAPI verifies the input hashes and serves recorded observations, frozen model forecasts and published metrics. The geographic enhancement extends the replay application shown above with locally restored highway geometry and sensor coordinates, network forecasts, and four analytical sections: Control Center, Model Arena, Graph Intelligence and Research & Evaluation. The original weighted adjacency is exposed for graph inspection. Both forecast scopes use frozen historical predictions and enforce replay-dependent visibility.
+The scientific pipeline produces frozen predictions and evaluation summaries. FastAPI verifies the input hashes and serves recorded observations, frozen model forecasts and published metrics. The adopted final Spatial Control Center extends the replay application shown above with locally restored highway geometry and sensor coordinates, network forecasts, and four analytical sections: Control Center, Model Arena, Graph Intelligence and Research & Evaluation. The original weighted adjacency is exposed for graph inspection. Both forecast scopes use frozen historical predictions and enforce replay-dependent visibility.
 
 - [Architecture source](docs/architecture/generate_architecture.py) and [vector diagram](docs/architecture/urbanflow-system-architecture.svg)
 - [API reference](docs/api.md)
@@ -89,13 +89,15 @@ The scientific pipeline produces frozen predictions and evaluation summaries. Fa
 Use Python 3.12 and Node.js 22.12 or later within the Node 22 series. The local environment was verified on Python 3.12.14, PyTorch 2.15.0+cpu and Node.js 22.22.2. Python package versions are pinned in [requirements.txt](requirements.txt), and frontend dependencies are locked in `frontend/package-lock.json`.
 
 ```powershell
-git clone --branch master https://github.com/YathuPiraba/Capstone-Project_268513X.git
+git clone --branch urbanflow-v1.0.0 https://github.com/YathuPiraba/Capstone-Project_268513X.git
 cd Capstone-Project_268513X
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
 Run Python commands from the repository root using the virtual environment. In VS Code, select its Python interpreter or notebook kernel. The [experiment guide](docs/experiments.md) documents the separate recorded Kaggle GPU environment.
+
+The verified release tag is `urbanflow-v1.0.0`, at commit `10ce3d5358c07effe1bd4543464150d9fdb7b8dc`. Later documentation-only corrections on master do not change the tagged application or frozen artifacts.
 
 ### 2. Restore dataset and frozen predictions
 
@@ -105,12 +107,12 @@ For the geographic dashboard, restore the original sensor coordinate CSV using t
 
 | Artifact | Repository location | Availability |
 | --- | --- | --- |
-| Persistence and Historical Average predictions | `artifacts/task04_baselines/test_predictions_horizons.npz` | Local preserved run |
-| XGBoost predictions | `artifacts/task05_xgboost/test_predictions_horizons.npz` | Local preserved run |
+| Persistence and Historical Average predictions | `artifacts/task04_baselines/test_predictions_horizons.npz` | Public GitHub release |
+| XGBoost predictions | `artifacts/task05_xgboost/test_predictions_horizons.npz` | Public GitHub release |
 | GRU predictions | `artifacts/task06_gru/test_predictions_horizons.npz` | Tracked |
-| DCGRU predictions | `artifacts/task07_dcrnn/test_predictions_horizons.npz` | Local preserved run |
+| DCGRU predictions | `artifacts/task07_dcrnn/test_predictions_horizons.npz` | Public GitHub release |
 
-The dashboard requires the original four archives with SHA-256 values matching [the comparison manifest](results/task08_comparison/overall_metrics.json). Restore the three untracked archives from preserved experiment backups. The three missing prediction archives total 45,496,421 bytes (43.39 MiB); the CSV adds 72,467,662 bytes (69.11 MiB). GitHub Releases is the selected distribution method for the original archives, subject to final rights review and publication authorization. The [proposed release and restoration plan](docs/api.md#planned-release-assets-and-restoration) lists the exact filenames, sizes and checksums. No examiner-accessible archive distribution has been verified. The committed results and notebooks can be reviewed directly from a clean clone, while running the full dashboard requires these inputs.
+The dashboard requires the original four archives with SHA-256 values matching [the comparison manifest](results/task08_comparison/overall_metrics.json). Download the baseline, XGBoost and DCGRU archives from the published [urbanflow-v1.0.0 release](https://github.com/YathuPiraba/Capstone-Project_268513X/releases/tag/urbanflow-v1.0.0). The three assets total 45,496,421 bytes (43.39 MiB); the CSV adds 72,467,662 bytes (69.11 MiB). Independent unauthenticated retrieval and exact byte-size and checksum verification passed on 21 December 2026. The [release assets and restoration instructions](docs/api.md#published-release-assets-and-restoration) list the filenames, sizes, hashes and destination paths. The GRU archive is supplied by Git.
 
 ### 3. Start the backend
 
@@ -172,7 +174,7 @@ npm run typecheck
 npm run build
 ```
 
-Historical stable application verification recorded 84 Python tests passing with one CUDA-specific skip and 15 frontend tests passing. The geographic enhancement candidate was verified on 21 December 2026 with 88 Python tests passing (one CUDA-specific skip), 59 frontend tests passing, successful TypeScript checking and production build, and genuine-data browser validation. Read-only comparative verification reconciled the published metrics and all four frozen prediction archive hashes. Coordinate redistribution and independent external prediction archive restoration remain outstanding.
+Historical stable application verification recorded 84 Python tests passing with one CUDA-specific skip and 15 frontend tests passing. On 21 December 2026, independent clean-checkout restoration of the adopted Spatial Control Center passed with fresh Python and frontend dependency installation. Regression checks recorded 88 Python tests passing (one CUDA-specific skip), 59 frontend tests passing, successful TypeScript checking and production build, and genuine-data browser verification of all four application sections. Offline operation after asset restoration was verified with zero external runtime requests. Read-only comparative verification reconciled the published metrics and all four frozen prediction archive hashes. All 41 scientific artifact checksums and all eight historical notebook reference hashes matched in the verified Windows environment. Six historical training-only artifacts remain locally preserved and seven notebook byte hashes depend on checkout line endings. Public replay and published-result verification passed; complete independent historical retraining has not been demonstrated. Coordinate redistribution permission remains unresolved; pinned upstream restoration was verified.
 
 ## Project structure
 
@@ -205,6 +207,6 @@ The demonstration uses aggregate sensor-level traffic speed measurements and his
 - Li et al., *Diffusion Convolutional Recurrent Neural Network: Data-Driven Traffic Forecasting*, ICLR 2018. [Paper](https://arxiv.org/abs/1707.01926) and [reference implementation](https://github.com/liyaguang/DCRNN).
 - Chen and Guestrin, *XGBoost: A Scalable Tree Boosting System*, KDD 2016. [Paper](https://arxiv.org/abs/1603.02754).
 
-The exact Zenodo record declares CC BY 4.0. See the [dataset provenance and rights guide](data/README.md) for source attribution, checksum evidence and outstanding redistribution considerations. Project-level licensing and release of derived artifacts remain subject to review and authorization.
+The exact Zenodo record declares CC BY 4.0. See the [dataset provenance and rights guide](data/README.md) for source attribution, checksum evidence and outstanding redistribution considerations. The published release attributes the covered source data and describes its processing. Project-wide licensing and separate coordinate redistribution rights remain unresolved.
 
 This project was student-directed, with substantial AI-assisted implementation. The student defined and curated the requirements, research objectives, methodology, roadmap, experimental workflows and notebooks, and actively reviewed implementation decisions and results. AI tools assisted with complex Python and ML/DL code, frontend and backend development, debugging, testing, documentation and code review. The student retains responsibility for understanding, reviewing, validating and defending the methodology, implementation, results and conclusions, in accordance with the CS5998 Student Guide.
