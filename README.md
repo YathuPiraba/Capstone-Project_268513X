@@ -76,7 +76,7 @@ Retrospective observed-speed strata use targets below 20, 20 to below 40, and at
 
 ![UrbanFlow AI system architecture](docs/architecture/urbanflow-system-architecture.png)
 
-The scientific pipeline produces frozen predictions and evaluation summaries. FastAPI verifies the input hashes and serves recorded observations, frozen model forecasts and published metrics. The Vue 3 dashboard replays the historical test period in five-minute steps, supports sensor and horizon selection, and reveals matching ground truth and forecast error when the target time is reached. Rewinding hides ground truth until the target time is reached again.
+The scientific pipeline produces frozen predictions and evaluation summaries. FastAPI verifies the input hashes and serves recorded observations, frozen model forecasts and published metrics. The geographic enhancement extends the replay application shown above with locally restored highway geometry and sensor coordinates, network forecasts, and four analytical sections: Control Center, Model Arena, Graph Intelligence and Research & Evaluation. The original weighted adjacency is exposed for graph inspection. Both forecast scopes use frozen historical predictions and enforce replay-dependent visibility.
 
 - [Architecture source](docs/architecture/generate_architecture.py) and [vector diagram](docs/architecture/urbanflow-system-architecture.svg)
 - [API reference](docs/api.md)
@@ -89,7 +89,7 @@ The scientific pipeline produces frozen predictions and evaluation summaries. Fa
 Use Python 3.12 and Node.js 22.12 or later within the Node 22 series. The local environment was verified on Python 3.12.14, PyTorch 2.15.0+cpu and Node.js 22.22.2. Python package versions are pinned in [requirements.txt](requirements.txt), and frontend dependencies are locked in `frontend/package-lock.json`.
 
 ```powershell
-git clone https://github.com/YathuPiraba/Capstone-Project_268513X.git
+git clone --branch feature/spatial-control-center https://github.com/YathuPiraba/Capstone-Project_268513X.git
 cd Capstone-Project_268513X
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -100,6 +100,8 @@ Run Python commands from the repository root using the virtual environment. In V
 ### 2. Restore dataset and frozen predictions
 
 Download the METR-LA CSV and verify the dataset hashes using [dataset setup](data/README.md). The graph pickle and sensor ID reference are already tracked.
+
+For the geographic enhancement, restore the original sensor coordinate CSV and verify the included OSM highway asset using the [geographic data guide](data/spatial/README.md). The coordinate file remains local pending redistribution clarification. The application serves the restored geographic assets locally.
 
 | Artifact | Repository location | Availability |
 | --- | --- | --- |
@@ -166,7 +168,7 @@ npm run typecheck
 npm run build
 ```
 
-Historical application verification recorded 84 Python tests passing with one CUDA-specific skip, 15 frontend tests passing, successful TypeScript checking and production build, and real-data browser replay. All four frozen prediction archive hashes were preserved. Final end-to-end regression and build validation remain pending. The previously reported Windows Application Control issue affecting Rollup also requires final build verification.
+Historical stable application verification recorded 84 Python tests passing with one CUDA-specific skip and 15 frontend tests passing. The geographic enhancement candidate was verified on 21 December 2026 with 88 Python tests passing (one CUDA-specific skip), 59 frontend tests passing, successful TypeScript checking and production build, and genuine-data browser validation. Read-only comparative verification reconciled the published metrics and all four frozen prediction archive hashes. Coordinate redistribution and independent external prediction archive restoration remain outstanding.
 
 ## Project structure
 

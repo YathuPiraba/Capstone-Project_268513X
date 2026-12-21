@@ -24,7 +24,7 @@ const {
   startup, historyRequest, forecastRequest, metricsRequest, connect, loadHistory, loadMetrics,
   geographyRequest, networkRequest, previousNetworkRequest, geography, networkRows, networkTimestamp, loadGeography, loadNetwork, loadPreviousNetwork,
   meta, sensor, model, horizon, step, requestedStep, cursor, requestedCursor, seeking, lastStep, finalOriginStep, withinOrigins, canRequestForecast,
-  playbackSpeed, playing, setStep, togglePlayback, history, requestForecast, cases, active,
+  playbackSpeed, playing, setStep, togglePlayback, history, requestForecast, clearForecast, hasSensorPin, cases, active,
   metrics, metricRows, metricHorizon, policy, chartMarker: marker, previousNetworkRows,
 } = replay
 
@@ -63,7 +63,7 @@ watch([section, networkTimestamp], () => {
 })
 
 const { request: networkPinRequest, targetRequest, requestPin, clearPin, loadTarget,
-  mode, modeAvailable, visiblePin, reachedPin, targetRows, evaluation, evaluationPolicy,
+  mode, modeAvailable, visiblePin, reachedPin, evaluation, evaluationPolicy,
   predictionSummary, selectedPrediction, selectedEvaluation, displayedRows, displayedTime } = useNetworkForecast(api, replay)
 const forecastScope = ref<'sensor' | 'network'>('sensor')
 const { loading: networkForecasting, error: networkForecastError } = networkPinRequest
@@ -314,8 +314,11 @@ onMounted(connect)
               <button v-if="canRequestForecast" @click="requestForecast">Retry forecast</button></p>
           </div>
           <div class="mt-4 border-t border-line pt-4">
-            <h3 class="text-sm font-semibold">Pinned sensor forecast</h3>
-            <p v-if="!active" class="muted mt-2">Request a selected-sensor forecast to pin it while the replay advances.</p>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-semibold">Pinned sensor forecast</h3>
+              <button v-if="hasSensorPin" type="button" class="text-xs" @click="clearForecast">Clear sensor pin</button>
+            </div>
+            <p v-if="!active" class="muted mt-2">{{ hasSensorPin ? 'The pinned forecast becomes visible again when replay reaches its origin.' : 'Request a selected-sensor forecast to pin it while the replay advances.' }}</p>
             <template v-else>
               <p class="mt-2 text-sm text-cyan">Sensor {{ active.sensor }} · {{ meta.models[active.model] }} · +{{ active.horizon }} min</p>
               <dl class="details mt-3">
@@ -338,7 +341,7 @@ onMounted(connect)
       </div>
         <section class="card mb-5 min-w-0" aria-labelledby="case-title">
           <h2 id="case-title"><GitCompareArrows /> Selected-sensor forecast comparison</h2>
-          <p v-if="!active" class="muted mt-2">Request a forecast to compare models for the same sensor, origin and horizon.</p>
+          <p v-if="!active" class="muted mt-2">{{ hasSensorPin ? 'The comparison becomes visible again when replay reaches the pinned origin.' : 'Request a forecast to compare models for the same sensor, origin and horizon.' }}</p>
           <template v-else>
             <p class="muted mt-1">Sensor {{ active.sensor }} · {{ displayTime(active.origin) }} · +{{ active.horizon }} min · Target {{ displayTime(active.target) }}</p>
             <p class="text-xs text-muted mt-2">Replay {{ displayTime(cursor) }} · {{ active.arrived ? 'Target observation available' : 'Target observation hidden until the target time' }}</p>

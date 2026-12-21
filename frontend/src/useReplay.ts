@@ -256,8 +256,15 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
     )), forecasts => { pinned.value = { selectedModel, forecasts } })
   }
 
+  function clearForecast() {
+    forecastRequest.cancel()
+    forecastRequest.error.value = ''
+    pinned.value = undefined
+  }
+
   // Expose only replay-visible values to the UI and chart.
-  const cases = computed(() => pinned.value?.forecasts.map(row => {
+  const cases = computed(() => pinned.value?.forecasts.filter(row =>
+    cursor.value >= row.origin_timestamp && requestedCursor.value >= row.origin_timestamp).map(row => {
     const arrived = cursor.value >= row.target_timestamp && requestedCursor.value >= row.target_timestamp
     const actual = arrived ? row.actual_mph : null
     return {
@@ -270,6 +277,7 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
     }
   }) ?? [])
   const active = computed(() => cases.value.find(row => row.model === pinned.value?.selectedModel))
+  const hasSensorPin = computed(() => !!pinned.value)
   const chartMarker = computed(() => {
     const forecast = active.value
     const first = history.value[0]
@@ -286,7 +294,7 @@ export function useReplay(api: ReplayApi = createReplayApi()) {
     startup, historyRequest, forecastRequest, metricsRequest, connect, loadHistory, loadMetrics,
     geographyRequest, networkRequest, previousNetworkRequest, geography, networkRows, networkTimestamp, loadGeography, loadNetwork, loadPreviousNetwork,
     meta, sensor, model, horizon, step, requestedStep, cursor, requestedCursor, seeking, lastStep, finalOriginStep, withinOrigins, canRequestForecast,
-    playbackSpeed, playing, setStep, togglePlayback, history, models, requestForecast, cases, active, chartMarker,
+    playbackSpeed, playing, setStep, togglePlayback, history, models, requestForecast, clearForecast, hasSensorPin, cases, active, chartMarker,
     metrics, metricRows, metricHorizon, policy, previousNetworkRows,
   }
 }

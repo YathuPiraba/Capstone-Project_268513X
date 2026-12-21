@@ -305,7 +305,8 @@ describe('historical replay', () => {
     replay.setStep(0)
     await flushPromises()
     expect(replay.chartMarker.value).toBeUndefined()
-    expect(replay.active.value).toMatchObject({ target, actual: null })
+    expect(replay.active.value).toBeUndefined()
+    expect(replay.hasSensorPin.value).toBe(true)
 
     replay.setStep(12)
     await flushPromises()
@@ -313,6 +314,35 @@ describe('historical replay', () => {
     replay.sensor.value = '007'
     await flushPromises()
     expect(replay.chartMarker.value).toBeUndefined()
+  })
+
+  it('hides the selected-sensor forecast immediately before origin, restores it, and clears it independently', async () => {
+    const { replay, api, network } = await setup()
+    await replay.setStep(1)
+    await replay.requestForecast()
+    await network.requestPin()
+    expect(replay.cases.value).toHaveLength(5)
+    await replay.setStep(replay.lastStep.value)
+    let finish!: (rows: Observation[]) => void
+    api.observations.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const rewind = replay.setStep(0)
+    expect(replay.cursor.value).toBe(end)
+    expect(replay.cases.value).toEqual([])
+    expect(replay.active.value).toBeUndefined()
+    expect(replay.chartMarker.value).toBeUndefined()
+    expect(replay.hasSensorPin.value).toBe(true)
+    finish([{ timestamp: start, sensor_id: '773869', speed_mph: 45 }])
+    await rewind
+    expect(replay.cases.value).toEqual([])
+    await replay.setStep(1)
+    expect(replay.cases.value).toHaveLength(5)
+    expect(replay.active.value?.origin).toBe(lastOrigin)
+    expect(replay.active.value?.actual).toBeNull()
+    expect(api.forecast).toHaveBeenCalledTimes(5)
+    replay.clearForecast()
+    expect(replay.hasSensorPin.value).toBe(false)
+    expect(replay.cases.value).toEqual([])
+    expect(network.visiblePin.value?.origin_timestamp).toBe(lastOrigin)
   })
 
   it('keeps zero history and distinguishes a missing target from zero', async () => {
