@@ -1,0 +1,10 @@
+# Preserve the exact accepted bytes of checksum-protected files.
+data/spatial/highways.geojson -text
+data/spatial/manifest.json -text
+data/spatial/README.md -text
+data/raw/metr-la/adj_mx_METR-LA.pkl -text
+results/task07_dcrnn/metrics.json -text
+results/task07_dcrnn/validation_trial.json -text
+results/task06_gru/metrics.json -text
+results/task06_gru/validation_trials.json -text
+artifacts/task06_gru/selected_config.json -text

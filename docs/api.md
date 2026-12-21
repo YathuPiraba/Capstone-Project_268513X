@@ -25,7 +25,7 @@ Runtime loading requires the verified speed CSV, the four prediction archives, t
 
 ## Planned release assets and restoration
 
-Proposed release title: **UrbanFlow AI — Frozen Forecast Artifacts v1.0.0**. Proposed tag: `urbanflow-v1.0.0`, pointing to the final owner-approved stable commit. Additional versions should use distinct version tags and preserve the original published artifacts and checksums. The release is planned, and no assets or download URLs have been published.
+Proposed release title: **UrbanFlow AI — Frozen Forecast Artifacts v1.0.0**. Proposed tag: `urbanflow-v1.0.0`, pointing to the final owner-approved stable commit. Additional versions should use distinct version tags and preserve the original published artifacts and checksums. The release is prepared for publication after final verification. Once available, obtain the archives from the [GitHub release](https://github.com/YathuPiraba/Capstone-Project_268513X/releases/tag/urbanflow-v1.0.0).
 
 | Planned release asset | Restore to repository-relative path | Bytes | SHA-256 |
 | --- | --- | ---: | --- |
@@ -33,7 +33,7 @@ Proposed release title: **UrbanFlow AI — Frozen Forecast Artifacts v1.0.0**. P
 | `urbanflow-v1.0.0-xgboost-test_predictions_horizons.npz` | `artifacts/task05_xgboost/test_predictions_horizons.npz` | 17,382,166 | `19AF5FC9C78053D8B7F61DDB7B5D9A7122765328B1403004E3E1E5429037D236` |
 | `urbanflow-v1.0.0-dcgru-test_predictions_horizons.npz` | `artifacts/task07_dcrnn/test_predictions_horizons.npz` | 16,678,004 | `1A34095B3FF057F719F1C2AA059E71928E7EEB1BE4F9F32C2A5B85550351A8E5` |
 
-The three assets total 45,496,421 bytes. Their distinct release names identify copies of the exact original files; restoration keeps the original repository filenames. The GRU archive is already tracked. Obtain the METR-LA CSV directly from Zenodo and follow [dataset setup](../data/README.md).
+The three assets total 45,496,421 bytes. Their distinct release names identify copies of the exact original files; restoration keeps the original repository filenames. The GRU archive is already tracked. Obtain the [METR-LA CSV directly from Zenodo](https://zenodo.org/records/5724362/files/METR-LA.csv), save it as `data/raw/metr-la/METR-LA.csv`, and verify its 72,467,662 bytes and SHA-256 as documented in [dataset setup](../data/README.md).
 
 ### Examiner restoration after publication
 
@@ -48,6 +48,24 @@ For release verification, perform steps 1–5 from a separate clean checkout usi
 ### Proposed release attribution
 
 The assets contain selected historical METR-LA target observations, sensor IDs, time indices and evaluation masks, together with the UrbanFlow AI model forecasts. Attribute Semin Kwak, *PEMS-BAY and METR-LA in csv*, [Zenodo DOI 10.5281/zenodo.5724362](https://doi.org/10.5281/zenodo.5724362), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and the original DCRNN work (Li et al., ICLR 2018, [reference implementation](https://github.com/liyaguang/DCRNN)). Disclose the chronological held-out windows, selected horizons, computed eligibility masks and project-generated predictions as the derivative processing. Preserve any applicable existing notices. The source-data license declaration applies to covered materials; the project does not declare a new project-wide license. See [rights considerations](../data/README.md#attribution-and-redistribution).
+
+## Restore geographic coordinates
+
+Obtain the pinned upstream CSV directly from DCRNN. The raw GitHub response uses LF endings (6,341 bytes, SHA-256 `EB8EA96E07358B45D0E4BA3B89C2673FA20C54AF50150249E627389E749ADE6F`). The approved project input has identical records in CRLF format (6,548 bytes). This verified byte-only conversion preserves every coordinate and sensor ID.
+
+If a verified coordinate file already exists, preserve it and skip the download. Otherwise, from the repository root in PowerShell, with the project virtual environment active:
+
+```powershell
+curl.exe -fL https://raw.githubusercontent.com/liyaguang/DCRNN/602afd9d767d3aa1c9b3eac51710d6aeee12c227/data/sensor_graph/graph_sensor_locations.csv -o data/spatial/sensors.csv
+python -c "from pathlib import Path; import hashlib; p=Path('data/spatial/sensors.csv'); b=p.read_bytes(); assert len(b)==6341 and hashlib.sha256(b).hexdigest()=='eb8ea96e07358b45d0e4ba3b89c2673fa20c54af50150249e627389e749ade6f'; p.write_bytes(b.replace(bytes([10]),bytes([13,10])))"
+Get-FileHash data/spatial/sensors.csv -Algorithm SHA256
+```
+
+The final SHA-256 must be `6C5E1B3D2A9462D2DBF7F8031FA62FD5E16C6000E4A1CBE8C0023C55CCC8C5C0`. Coordinate redistribution permission remains unresolved. The coordinate CSV is excluded from Git. The tracked road GeoJSON is separately licensed under ODbL and is modern geographic context for 2012 traffic observations.
+
+### Checkout integrity on Windows
+
+The repository protects nine checksum-sensitive paths using `.gitattributes` so Windows Git checkout does not convert their LF bytes. The accepted historical notebook checksums were recorded on a Windows checkout with `core.autocrlf=true`; seven notebooks have CRLF working copies and will have different byte hashes on an LF checkout. Their committed blobs and recorded cell contents are unchanged. Reference notebook hashes therefore apply to the original Windows checkout convention. Compare notebook JSON content and Git blob identity across platforms as well as the applicable byte hashes. No notebook needs to be executed to inspect the historical evidence.
 
 ## Configuration
 

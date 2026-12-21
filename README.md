@@ -89,7 +89,7 @@ The scientific pipeline produces frozen predictions and evaluation summaries. Fa
 Use Python 3.12 and Node.js 22.12 or later within the Node 22 series. The local environment was verified on Python 3.12.14, PyTorch 2.15.0+cpu and Node.js 22.22.2. Python package versions are pinned in [requirements.txt](requirements.txt), and frontend dependencies are locked in `frontend/package-lock.json`.
 
 ```powershell
-git clone --branch feature/spatial-control-center https://github.com/YathuPiraba/Capstone-Project_268513X.git
+git clone --branch master https://github.com/YathuPiraba/Capstone-Project_268513X.git
 cd Capstone-Project_268513X
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -101,7 +101,7 @@ Run Python commands from the repository root using the virtual environment. In V
 
 Download the METR-LA CSV and verify the dataset hashes using [dataset setup](data/README.md). The graph pickle and sensor ID reference are already tracked.
 
-For the geographic enhancement, restore the original sensor coordinate CSV and verify the included OSM highway asset using the [geographic data guide](data/spatial/README.md). The coordinate file remains local pending redistribution clarification. The application serves the restored geographic assets locally.
+For the geographic dashboard, restore the original sensor coordinate CSV using the [verified upstream retrieval procedure](docs/api.md#restore-geographic-coordinates) and verify the included OSM highway asset using the [geographic data guide](data/spatial/README.md). The coordinate file remains local pending redistribution clarification. The application serves the restored geographic assets locally.
 
 | Artifact | Repository location | Availability |
 | --- | --- | --- |
@@ -133,6 +133,10 @@ npm run dev
 ```
 
 Open [UrbanFlow AI](http://127.0.0.1:5173). See the [dashboard guide](frontend/README.md) for configuration, demonstration steps and verification commands.
+
+## Verify published results without retraining
+
+After restoring the four frozen prediction archives, run `python scripts/run_comparative_analysis.py --verify-only` in the project virtual environment. This checks the saved predictions, targets, masks and published comparative metrics without writing new results.
 
 ## Reproducing the experiments
 
